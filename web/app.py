@@ -9,18 +9,19 @@ import os
 import sys
 import time
 import uuid
-import shutil
 import logging
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 
-from datetime import datetime, timezone
-from pydantic import BaseModel
+from datetime import datetime
+from pydantic import BaseModel, Field, ValidationError
+from zoneinfo import ZoneInfo
 
 # Ensure project root is in sys.path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -31,9 +32,65 @@ from forensics.pipeline import ForensicPipeline, ForensicVerdict
 from forensics.cost_estimator import RepairCostEstimator, DamageItem
 from forensics.damage_detector import DamageDetector
 from forensics.depth_estimator import DepthEstimator
+from forensics.cost_engine import ActuarialCostEngine
+from forensics.pricing_schemas import (
+    ClaimCostEstimateResponse,
+    ClaimCostEstimateRequest,
+    DamageItemInput,
+    PartPriceLookupRequest,
+    VehicleProfile,
+)
+from forensics.pricing_service import PricingOrchestrator, infer_vehicle_make_model
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("autoforensic.web")
+IST = ZoneInfo("Asia/Kolkata")
+
+
+def _now_ist() -> str:
+    return datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+
+
+def _risk_flag_details(risk_flags: list, forensic_details: Optional[dict] = None) -> list:
+    """Pair every forensic flag with its observed, human-readable trigger reason."""
+    forensic_details = forensic_details or {}
+    source_by_prefix = {
+        "FILE": forensic_details.get("file_validator") or {},
+        "EXIF": forensic_details.get("exif_analysis") or {},
+        "ELA": forensic_details.get("ela_analysis") or {},
+        "AI": forensic_details.get("ai_detection") or {},
+    }
+    details = []
+    for raw_flag in risk_flags or []:
+        flag = str(raw_flag).strip()
+        if not flag:
+            continue
+
+        code, separator, reason = flag.partition(":")
+        reason = reason.strip() if separator else ""
+        prefix = code.split("_", 1)[0].split("-", 1)[0]
+        source = source_by_prefix.get(prefix, {})
+        if not reason:
+            if prefix == "FILE":
+                reason = source.get("rejection_reason") or "; ".join(source.get("warnings") or [])
+            if not reason:
+                findings = source.get("risk_flags") or []
+                reason = next(
+                    (str(finding).partition(":")[2].strip() or str(finding)
+                     for finding in findings if str(finding).strip()),
+                    "",
+                )
+        if not reason and code == "DUPLICATE_CLAIM":
+            duplicate = forensic_details.get("duplicate_check") or {}
+            reason = (
+                f"Perceptual hash matched {duplicate.get('match_source') or 'a registered image'} "
+                f"at Hamming distance {duplicate.get('hamming_distance', 'unavailable')}."
+            )
+        if not reason:
+            humanized_code = code.replace("_", " ").replace("-", " ").lower()
+            reason = f"The forensic result reported {humanized_code}."
+        details.append({"flag": flag, "reason": reason})
+    return details
 
 # Paths
 BASE_DIR = Path(__file__).resolve().parent
@@ -78,6 +135,8 @@ pipeline = ForensicPipeline(
     save_artifacts=True,
 )
 cost_estimator = RepairCostEstimator()
+pricing_orchestrator = PricingOrchestrator()
+actuarial_cost_engine = ActuarialCostEngine(pricing_orchestrator)
 
 # ── ML Model Inference Engines (loaded lazily on first use) ──
 damage_detector = DamageDetector(
@@ -96,167 +155,28 @@ VEHICLE_CLAIMS = {}
 class CreateVehicleClaimRequest(BaseModel):
     customer_name: str
     policy_no: str
-    contact: Optional[str] = "N/A"
+    contact: Optional[str] = ""
     vehicle_reg: str
     vehicle_model: str
-    model_year: Optional[str] = "2023"
+    model_year: Optional[str] = ""
+    vehicle_make: Optional[str] = ""
+    vehicle_model_name: Optional[str] = ""
+    vehicle_segment: Optional[
+        Literal[
+            "Hatchback",
+            "Compact Sedan / Sub-4m SUV",
+            "Mid-Size Sedan / SUV",
+            "Premium SUV / MPV",
+            "Luxury",
+        ]
+    ] = None
+    engine_cc: Optional[int] = Field(default=None, gt=0, le=20000)
+    vehicle_age_years: Optional[float] = Field(default=None, ge=0, le=100)
+    has_zero_dep: bool = False
+    current_ncb_percent: Literal[0, 20, 25, 35, 45, 50] = 0
+    annual_od_premium_inr: Optional[float] = Field(default=None, ge=0)
 
-# Seeded Enterprise Hash Registry Ledger
-HASH_REGISTRY = [
-    {
-        "registry_id": "REG-1041",
-        "claim_id": "CLM-2026-9812",
-        "timestamp": "2026-09-28 14:22:10 UTC",
-        "customer_name": "Aarav Patel",
-        "policy_no": "POL-984210",
-        "vehicle_reg": "MH 12 AB 8945",
-        "vehicle_model": "Honda City V Petrol (2022)",
-        "damage_part": "Front Bumper",
-        "damage_type": "dent",
-        "phash": "b8d4e2a1c09f3e1a",
-        "sha256": "4a7d1ed414474e4033ac29ccb8653d9b002c85e26b1cfa6b006c99ec12ab99f4",
-        "verdict": "PASSED_AUTHENTIC",
-        "authenticity_score": 88.5,
-        "status": "VERIFIED_AUTHENTIC",
-        "notes": "Verified authentic camera capture with intact hardware EXIF & PRNU.",
-    },
-    {
-        "registry_id": "REG-1042",
-        "claim_id": "CLM-2026-9755",
-        "timestamp": "2026-09-28 16:45:22 UTC",
-        "customer_name": "Sneha Roy",
-        "policy_no": "POL-771923",
-        "vehicle_reg": "DL 03 XY 4421",
-        "vehicle_model": "Hyundai Creta SX (2021)",
-        "damage_part": "Left Front Door",
-        "damage_type": "scratch",
-        "phash": "fa3b8c129e0455bb",
-        "sha256": "8f39a7b2184cd290e2193bca8817203d9e4a0129bc83a129038d172048ab8291",
-        "verdict": "PASSED_AUTHENTIC",
-        "authenticity_score": 84.0,
-        "status": "VERIFIED_AUTHENTIC",
-        "notes": "Bayer pattern sensor noise verified; uniform error level equilibrium.",
-    },
-    {
-        "registry_id": "REG-1043",
-        "claim_id": "CLM-2026-9630",
-        "timestamp": "2026-09-29 09:12:05 UTC",
-        "customer_name": "Vikram Singh",
-        "policy_no": "POL-662810",
-        "vehicle_reg": "KA 05 MN 1209",
-        "vehicle_model": "Tata Nexon XZ+ (2023)",
-        "damage_part": "Rear Bumper",
-        "damage_type": "dent",
-        "phash": "1290ef45ab23cd78",
-        "sha256": "319ca7b41198cdae782910bc4483a910ec3910ab3891048bc829103e84719201",
-        "verdict": "SUSPICIOUS_REVIEW",
-        "authenticity_score": 64.0,
-        "status": "SURVEYOR_REVIEW",
-        "notes": "Missing EXIF due to messaging compression. Queued for surveyor inspection.",
-    },
-    {
-        "registry_id": "REG-1044",
-        "claim_id": "CLM-2026-9502",
-        "timestamp": "2026-09-29 11:34:49 UTC",
-        "customer_name": "Mohit Mehra",
-        "policy_no": "POL-550192",
-        "vehicle_reg": "MH 04 ER 8831",
-        "vehicle_model": "Maruti Suzuki Swift (2020)",
-        "damage_part": "Windshield Glass",
-        "damage_type": "glass_shatter",
-        "phash": "c3d9a10298be7711",
-        "sha256": "9921bc4801ea398fbc1829e0182740bc18293740bc8192304918230918204918",
-        "verdict": "PASSED_AUTHENTIC",
-        "authenticity_score": 91.0,
-        "status": "VERIFIED_AUTHENTIC",
-        "notes": "Laminated glass impact pattern certified with optical geometry.",
-    },
-    {
-        "registry_id": "REG-1045",
-        "claim_id": "CLM-2026-9411",
-        "timestamp": "2026-09-29 15:20:18 UTC",
-        "customer_name": "Rohan Gupta",
-        "policy_no": "POL-441829",
-        "vehicle_reg": "HR 26 CJ 6650",
-        "vehicle_model": "Kia Seltos HTX (2022)",
-        "damage_part": "Headlamp Cluster",
-        "damage_type": "lamp_broken",
-        "phash": "0f88e12938ac9910",
-        "sha256": "77192039ab182938471029384710293847102938471029384710293847102938",
-        "verdict": "FRAUD_REJECTED",
-        "authenticity_score": 28.0,
-        "status": "FLAGGED_DUPLICATE",
-        "notes": "Duplicate claim filing blocked. pHash Hamming distance matched claim #CLM-2026-9200.",
-    }
-]
-
-# Register seeded hashes in pHash detector
-for item in HASH_REGISTRY:
-    pipeline.phash_hasher.register_hash(item["phash"], source=item["claim_id"])
-
-# Enterprise Pre-configured Test References
-DEMO_SAMPLES = {
-    "clean_camera": {
-        "id": "clean_camera",
-        "title": "Authentic Camera Photo",
-        "subtitle": "Canon EOS R5 Hardware EXIF Intact",
-        "path": PROJECT_ROOT / "tests" / "test_images" / "clean_vehicle.jpg",
-        "badge": "AUTHENTIC",
-        "expected_verdict": "PASSED_AUTHENTIC",
-        "description": "Clean camera capture with complete hardware sensor metadata. Fully passes all 5 forensic layers.",
-        "icon": "shield-check",
-    },
-    "real_damage": {
-        "id": "real_damage",
-        "title": "Real Car Damage (WhatsApp Export)",
-        "subtitle": "Legitimate Damage, Missing EXIF",
-        "path": Path(r"D:\2026-27\Major Project\Car Damage.jpeg"),
-        "badge": "SURVEYOR REVIEW",
-        "expected_verdict": "SUSPICIOUS_REVIEW",
-        "description": "Authentic photograph of car dent. EXIF stripped by messaging compression. Correctly flagged for surveyor review without false AI fraud rejection.",
-        "icon": "alert-triangle",
-    },
-    "ai_inpainted": {
-        "id": "ai_inpainted",
-        "title": "AI Inpainted Synthetic Damage",
-        "subtitle": "Generative Fill / Diffusion Inpainting",
-        "path": Path(r"D:\2026-27\Major Project\Insurance claim.jpeg"),
-        "badge": "FRAUD REJECTED",
-        "expected_verdict": "FRAUD_REJECTED",
-        "description": "Synthetic vehicle dent artificially generated using neural inpainting. Caught by sensor PRNU noise kurtosis & local patch anomaly scanner.",
-        "icon": "shield-x",
-    },
-    "photoshop_edited": {
-        "id": "photoshop_edited",
-        "title": "Photoshop Software Tampered",
-        "subtitle": "Adobe Photoshop CC 2024 Metadata",
-        "path": PROJECT_ROOT / "tests" / "test_images" / "edited_photoshop.jpg",
-        "badge": "TAMPERED",
-        "expected_verdict": "SUSPICIOUS_REVIEW",
-        "description": "Image metadata contains digital manipulation signatures from Adobe Photoshop. Flagged for editing software tampering.",
-        "icon": "scissors",
-    },
-    "duplicate_claim": {
-        "id": "duplicate_claim",
-        "title": "Duplicate Claim Submission",
-        "subtitle": "Recompressed Re-submission",
-        "path": PROJECT_ROOT / "tests" / "test_images" / "duplicate_claim.jpg",
-        "badge": "DUPLICATE FRAUD",
-        "expected_verdict": "FRAUD_REJECTED",
-        "description": "Identical photo submitted under different claim details. Matched instantly by 64-bit 2D-DCT Perceptual Hashing (Hamming dist <= 4).",
-        "icon": "copy",
-    },
-    "malware_polyglot": {
-        "id": "malware_polyglot",
-        "title": "Polyglot Script / Malware Payload",
-        "subtitle": "Embedded PHP Web-Shell",
-        "path": PROJECT_ROOT / "tests" / "test_images" / "polyglot_payload.jpg",
-        "badge": "SECURITY BLOCKED",
-        "expected_verdict": "FRAUD_REJECTED",
-        "description": "Executable script embedded inside JPEG payload. Blocked at Layer 1 by magic-byte & script pattern sanitization.",
-        "icon": "terminal",
-    },
-}
+HASH_REGISTRY = []
 
 # Mount static files
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -274,21 +194,62 @@ async def serve_dashboard():
 
 @app.get("/api/demo-samples")
 async def get_demo_samples():
-    """Return available demo test cases for 1-click guide review."""
-    result = []
-    for k, v in DEMO_SAMPLES.items():
-        exists = v["path"].exists()
-        result.append({
-            "id": v["id"],
-            "title": v["title"],
-            "subtitle": v["subtitle"],
-            "badge": v["badge"],
-            "expected_verdict": v["expected_verdict"],
-            "description": v["description"],
-            "icon": v["icon"],
-            "available": exists,
-        })
-    return {"samples": result}
+    """Keep the legacy route available; demos are disabled until real examples exist."""
+    return {"samples": []}
+
+
+def _claim_vehicle_profile(claim_obj: dict) -> VehicleProfile:
+    vehicle = claim_obj.get("vehicle") or {}
+    full_name = str(vehicle.get("make_model") or "").strip()
+    inferred_make, inferred_model = infer_vehicle_make_model(full_name)
+    year_text = str(vehicle.get("year") or "").strip()
+    year = int(year_text) if year_text.isdigit() else None
+    return VehicleProfile(
+        make=str(vehicle.get("make") or inferred_make or "Unspecified"),
+        model=str(vehicle.get("model") or inferred_model or full_name or "Unspecified"),
+        year=year,
+        segment=vehicle.get("segment"),
+        engine_cc=int(vehicle.get("engine_cc") or 1197),
+        vehicle_age_years=vehicle.get("vehicle_age_years"),
+        has_zero_dep=bool(vehicle.get("has_zero_dep", False)),
+        current_ncb_percent=vehicle.get("current_ncb_percent", 0),
+        annual_od_premium_inr=vehicle.get("annual_od_premium_inr"),
+    )
+
+
+@app.get("/api/v1/pricing/catalog/vehicles")
+async def get_pricing_catalog():
+    """Return real local catalog coverage plus supported segment/category choices."""
+    return pricing_orchestrator.catalog_vehicles()
+
+
+@app.post("/api/v1/pricing/lookup")
+def lookup_part_price(request: PartPriceLookupRequest):
+    """Resolve one part using the configured cache-aside pricing providers."""
+    result = pricing_orchestrator.resolve_part_price(
+        make=request.make,
+        model=request.model,
+        year=request.year,
+        segment=request.segment,
+        part_category=request.part_category,
+    )
+    response = result.to_dict()
+    response["pricing_tier"] = result.price_source or "PRICE_UNAVAILABLE"
+    response["cache_hit"] = result.cache_status == "HIT"
+    return response
+
+
+@app.post(
+    "/api/v1/pricing/estimate",
+    response_model=ClaimCostEstimateResponse,
+)
+def create_actuarial_estimate(request: ClaimCostEstimateRequest):
+    """Return an itemized indicative repair estimate with an audit digest."""
+    return actuarial_cost_engine.estimate(
+        vehicle=request.vehicle,
+        damages=request.damages,
+        claim_id=request.claim_id,
+    )
 
 
 @app.post("/api/analyze")
@@ -298,57 +259,34 @@ async def analyze_claim_image(
 ):
     """
     Execute full forensic verification and preliminary repair cost reasoning
-    on an uploaded vehicle damage image or selected demo case.
+    on an uploaded vehicle damage image.
     """
+    if not file:
+        raise HTTPException(status_code=400, detail="Please upload an image file")
+
     claim_id = f"CLM-{int(time.time())}-{uuid.uuid4().hex[:6].upper()}"
-    input_path = None
-    original_display_url = None
-    image_label = ""
 
     try:
-        # Scenario A: Demo Sample
-        if demo_id and demo_id in DEMO_SAMPLES:
-            sample_info = DEMO_SAMPLES[demo_id]
-            src_path = sample_info["path"]
-            if not src_path.exists():
-                raise HTTPException(status_code=404, detail=f"Demo sample '{demo_id}' not found on disk")
-            image_label = sample_info["title"]
-            # Copy sample into artifacts so frontend can render it
-            dest_name = f"{claim_id}_{src_path.name}"
-            dest_path = ARTIFACTS_DIR / dest_name
-            shutil.copyfile(src_path, dest_path)
-            input_path = dest_path
-            original_display_url = f"/static/artifacts/{dest_name}"
-
-        # Scenario B: User Uploaded File
-        elif file:
-            filename = file.filename or "uploaded_claim.jpg"
-            safe_filename = f"{claim_id}_{Path(filename).name.replace(' ', '_')}"
-            dest_path = ARTIFACTS_DIR / safe_filename
-            contents = await file.read()
-            with open(dest_path, "wb") as f:
-                f.write(contents)
-            input_path = dest_path
-            original_display_url = f"/static/artifacts/{safe_filename}"
-            image_label = filename
-
-        else:
-            raise HTTPException(status_code=400, detail="Please upload an image file or choose a demo sample")
+        filename = file.filename or "upload"
+        safe_filename = f"{claim_id}_{Path(filename).name.replace(' ', '_')}"
+        dest_path = ARTIFACTS_DIR / safe_filename
+        contents = await file.read()
+        with open(dest_path, "wb") as f:
+            f.write(contents)
+        image_label = filename
+        original_display_url = f"/static/artifacts/{safe_filename}"
 
         # ── 1. Execute Unified Forensic Security Pipeline ──
-        # If testing duplicate claim, ensure a previous hash exists to trigger match
-        check_dup = True
-        if demo_id == "duplicate_claim":
-            clean_sample = DEMO_SAMPLES["clean_camera"]["path"]
-            if clean_sample.exists():
-                pipeline.verify(clean_sample, source_label="claim_initial_reference", register_hash=True)
-
         report = pipeline.verify(
-            str(input_path),
+            str(dest_path),
             source_label=claim_id,
-            check_duplicates=check_dup,
-            register_hash=True,
+            check_duplicates=True,
+            register_hash=False,
         )
+        if report.overall_score >= 65:
+            phash = (report.phash_result or {}).get("hash_hex")
+            if phash:
+                pipeline.phash_hasher.register_hash(phash, source=claim_id)
 
         # ── 2. Relative URLs for Artifacts ──
         ela_heatmap_url = None
@@ -367,15 +305,18 @@ async def analyze_claim_image(
             claim_id=claim_id,
             image_name=image_label,
             part_name=image_label,
-            vehicle_model="Honda Jazz",
+            vehicle_model="",
         )
 
+        duplicate_check = report.duplicate_check or {}
         comp_scores = {
-            "file_validation": 100.0 if (report.file_validation or {}).get("is_valid", True) else 0.0,
-            "exif_analysis": (report.exif_analysis or {}).get("authenticity_score", 95.0),
-            "ela_analysis": (report.ela_analysis or {}).get("authenticity_score", 90.0),
-            "phash_check": 0.0 if (report.duplicate_check or {}).get("is_duplicate", False) else 100.0,
-            "ai_detection": (report.ai_detection or {}).get("overall_ai_score", 100.0),
+            "file_validation": 100.0 if (report.file_validation or {}).get("is_valid") else 0.0,
+            "exif_analysis": (report.exif_analysis or {}).get("authenticity_score"),
+            "ela_analysis": (report.ela_analysis or {}).get("authenticity_score"),
+            "phash_check": (
+                0.0 if duplicate_check["is_duplicate"] else 100.0
+            ) if "is_duplicate" in duplicate_check else None,
+            "ai_detection": (report.ai_detection or {}).get("overall_ai_score"),
         }
         comp_details = {
             "file_validator": report.file_validation,
@@ -385,6 +326,7 @@ async def analyze_claim_image(
             "duplicate_check": report.duplicate_check,
             "ai_detection": report.ai_detection,
         }
+        risk_flag_details = _risk_flag_details(report.risk_flags, comp_details)
 
         response_data = {
             "claim_id": claim_id,
@@ -394,6 +336,7 @@ async def analyze_claim_image(
             "processing_time_ms": round(report.processing_time_ms, 1),
             "image_sha256": report.image_sha256,
             "risk_flags": report.risk_flags,
+            "risk_flag_details": risk_flag_details,
             "component_scores": comp_scores,
             "component_details": comp_details,
             "images": {
@@ -403,7 +346,7 @@ async def analyze_claim_image(
                 "ela_composite": ela_composite_url,
             },
             "cost_estimation": cost_report.to_dict(),
-            "timestamp": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()),
+            "timestamp": _now_ist(),
         }
 
         # Store in audit cache
@@ -417,20 +360,31 @@ async def analyze_claim_image(
 
 @app.get("/api/stats")
 async def get_system_stats():
-    """Return system ledger metrics for the dashboard banner."""
-    total_claims = max(42, len(AUDIT_RECORDS))
-    fraud_blocked = max(11, sum(1 for r in AUDIT_RECORDS.values() if r.get("verdict") == "FRAUD_REJECTED"))
-    surveyor_reviews = max(14, sum(1 for r in AUDIT_RECORDS.values() if r.get("verdict") == "SUSPICIOUS_REVIEW"))
-    authentic_passed = total_claims - fraud_blocked - surveyor_reviews
+    """Return metrics computed from actual in-memory audit and claim records."""
+    records = list(AUDIT_RECORDS.values()) + list(HASH_REGISTRY)
+    records.extend(
+        attempt
+        for claim in VEHICLE_CLAIMS.values()
+        for attempt in claim.get("rejected_attempts", [])
+    )
+    total_claims = len(records)
+    fraud_blocked = sum(r.get("verdict") == "FRAUD_REJECTED" for r in records)
+    surveyor_reviews = sum(r.get("verdict") == "SUSPICIOUS_REVIEW" for r in records)
+    authentic_passed = sum(r.get("verdict") == "PASSED_AUTHENTIC" for r in records)
+    latencies = [
+        float(r["processing_time_ms"])
+        for r in records
+        if r.get("processing_time_ms") is not None
+    ]
     
     return {
         "total_claims_processed": total_claims,
         "fraud_attempts_blocked": fraud_blocked,
         "surveyor_reviews_queued": surveyor_reviews,
         "authentic_passed": authentic_passed,
-        "avg_audit_latency_ms": 218,
-        "fraud_prevention_rate_pct": round((fraud_blocked / total_claims) * 100, 1),
-        "estimated_fraud_loss_prevented_inr": f"₹{fraud_blocked * 45000:,}",
+        "avg_audit_latency_ms": round(sum(latencies) / len(latencies), 1) if latencies else 0,
+        "fraud_prevention_rate_pct": round((fraud_blocked / total_claims) * 100, 1) if total_claims else 0,
+        "estimated_fraud_loss_prevented_inr": "No data available",
     }
 
 
@@ -455,27 +409,42 @@ async def create_vehicle_claim(req: CreateVehicleClaimRequest):
     Holds verified damage parts only after they pass forensic gatekeeping.
     """
     claim_id = f"CLM-{int(time.time())}-{uuid.uuid4().hex[:6].upper()}"
+    inferred_make, inferred_model = infer_vehicle_make_model(req.vehicle_model)
     claim_obj = {
         "claim_id": claim_id,
         "customer": {
-            "name": req.customer_name.strip() or "Policyholder",
-            "policy_no": req.policy_no.strip() or f"POL-{uuid.uuid4().hex[:6].upper()}",
-            "contact": req.contact.strip() or "N/A",
+            "name": req.customer_name.strip(),
+            "policy_no": req.policy_no.strip(),
+            "contact": (req.contact or "").strip(),
         },
         "vehicle": {
             "registration_no": req.vehicle_reg.strip().upper(),
             "make_model": req.vehicle_model.strip(),
-            "year": req.model_year.strip() or "2023",
+            "year": (req.model_year or "").strip(),
+            "make": (req.vehicle_make or inferred_make or "Unspecified").strip(),
+            "model": (req.vehicle_model_name or inferred_model or req.vehicle_model).strip(),
+            "segment": req.vehicle_segment,
+            "engine_cc": req.engine_cc or 1197,
+            "vehicle_age_years": req.vehicle_age_years,
+            "has_zero_dep": req.has_zero_dep,
+            "current_ncb_percent": req.current_ncb_percent,
+            "annual_od_premium_inr": req.annual_od_premium_inr,
         },
-        "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "created_at": _now_ist(),
         "status": "ACTIVE_INTAKE",
         "verified_parts": [],
         "rejected_attempts": [],
         "total_parts_cost": 0.0,
         "total_labor_cost": 0.0,
         "total_labor_hours": 0.0,
+        "subtotal": 0.0,
+        "tax_gst_pct": 18.0,
         "tax_gst_amount": 0.0,
         "grand_total": 0.0,
+        "labor_rate_per_hour": cost_estimator.labor_rate,
+        "authenticity_percentage": None,
+        "pricing_complete": True,
+        "pricing_issues": [],
     }
     VEHICLE_CLAIMS[claim_id] = claim_obj
     return claim_obj
@@ -524,24 +493,29 @@ async def verify_vehicle_part(
     - If PASSED / SUSPICIOUS: Validated, repair cost calculated, added to vehicle object & hash registry.
     - If FRAUD_REJECTED: Excluded from vehicle object, logged in security audit list.
     """
-    if claim_id not in VEHICLE_CLAIMS:
+    claim_obj = VEHICLE_CLAIMS.get(claim_id)
+    if claim_obj is None:
         claim_obj = {
             "claim_id": claim_id,
-            "customer": {"name": "Policyholder", "policy_no": "POL-984210", "contact": "N/A"},
-            "vehicle": {"registration_no": "MH 12 AB 9988", "make_model": "Sedan", "year": "2023"},
-            "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+            "customer": {"name": "", "policy_no": "", "contact": ""},
+            "vehicle": {"registration_no": "", "make_model": "", "year": ""},
+            "created_at": _now_ist(),
             "status": "ACTIVE_INTAKE",
             "verified_parts": [],
             "rejected_attempts": [],
             "total_parts_cost": 0.0,
             "total_labor_cost": 0.0,
             "total_labor_hours": 0.0,
+            "subtotal": 0.0,
+            "tax_gst_pct": 18.0,
             "tax_gst_amount": 0.0,
             "grand_total": 0.0,
+            "labor_rate_per_hour": cost_estimator.labor_rate,
+            "authenticity_percentage": None,
+            "pricing_complete": True,
+            "pricing_issues": [],
         }
         VEHICLE_CLAIMS[claim_id] = claim_obj
-    else:
-        claim_obj = VEHICLE_CLAIMS[claim_id]
 
     import re
     filename = file.filename or f"{part_name.lower().replace(' ', '_')}.jpg"
@@ -563,6 +537,16 @@ async def verify_vehicle_part(
 
     # 2. Gatekeeper Decision: Check for fraud or tampering
     if report.verdict == "FRAUD_REJECTED":
+        risk_flag_details = _risk_flag_details(
+            report.risk_flags,
+            {
+                "file_validator": report.file_validation,
+                "exif_analysis": report.exif_analysis,
+                "ela_analysis": report.ela_analysis,
+                "duplicate_check": report.duplicate_check,
+                "ai_detection": report.ai_detection,
+            },
+        )
         rejection_item = {
             "part_name": part_name,
             "damage_type": damage_type,
@@ -570,8 +554,9 @@ async def verify_vehicle_part(
             "verdict": report.verdict,
             "overall_score": round(report.overall_score, 1),
             "risk_flags": report.risk_flags,
-            "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+            "timestamp": _now_ist(),
             "sha256": report.image_sha256,
+            "risk_flag_details": risk_flag_details,
         }
         claim_obj["rejected_attempts"].insert(0, rejection_item)
         return JSONResponse(
@@ -581,6 +566,7 @@ async def verify_vehicle_part(
                 "verdict": report.verdict,
                 "overall_score": round(report.overall_score, 1),
                 "risk_flags": report.risk_flags,
+                "risk_flag_details": risk_flag_details,
                 "part_name": part_name,
                 "message": f"Forensic check failed: Image for '{part_name}' was identified as fraudulent or tampered and was NOT added to the vehicle object.",
                 "vehicle_claim": claim_obj,
@@ -589,7 +575,8 @@ async def verify_vehicle_part(
 
     # 3. Image is VALID (Authentic or Suspicious/Review) -> Register and add to object
     phash_hex = (report.phash_result or {}).get("hash_hex", "")
-    if phash_hex:
+    authenticity_percentage = round(report.overall_score, 1)
+    if phash_hex and authenticity_percentage >= 65:
         pipeline.phash_hasher.register_hash(phash_hex, source=f"{claim_id}_{part_name}")
 
     # Visual heatmap URLs from forensic gatekeeper
@@ -598,6 +585,16 @@ async def verify_vehicle_part(
     ai_heatmap_url = f"/static/artifacts/{Path(report.ai_heatmap_path).name}" if report.ai_heatmap_path and os.path.exists(report.ai_heatmap_path) else None
 
     part_id = f"PART-{len(claim_obj['verified_parts']) + 1:02d}"
+    risk_flag_details = _risk_flag_details(
+        report.risk_flags,
+        {
+            "file_validator": report.file_validation,
+            "exif_analysis": report.exif_analysis,
+            "ela_analysis": report.ela_analysis,
+            "duplicate_check": report.duplicate_check,
+            "ai_detection": report.ai_detection,
+        },
+    )
     part_record = {
         "part_id": part_id,
         "part_name": part_name,
@@ -606,8 +603,11 @@ async def verify_vehicle_part(
         "image_url": f"/static/artifacts/{safe_filename}",
         "raw_path": str(dest_path),
         "verdict": report.verdict,
-        "authenticity_score": round(report.overall_score, 1),
+        "authenticity_score": authenticity_percentage,
+        "authenticity_percentage": authenticity_percentage,
+        "hash_registered": bool(phash_hex and authenticity_percentage >= 65),
         "risk_flags": report.risk_flags,
+        "risk_flag_details": risk_flag_details,
         "phash": phash_hex,
         "sha256": report.image_sha256,
         "ela_heatmap_url": ela_heatmap_url,
@@ -624,66 +624,187 @@ async def verify_vehicle_part(
         "estimated_cost": 0.0,
         "needs_manual_cost": False,
         "is_manual_cost": False,
-        "verified_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "verified_at": _now_ist(),
     }
 
     # Add verified damage part to the vehicle claim object
     claim_obj["verified_parts"].append(part_record)
+    claim_obj["authenticity_percentage"] = round(
+        sum(p["authenticity_percentage"] for p in claim_obj["verified_parts"])
+        / len(claim_obj["verified_parts"]),
+        1,
+    )
 
-    # Register in immutable ledger
-    reg_entry = {
-        "registry_id": f"REG-{len(HASH_REGISTRY) + 1001}",
-        "claim_id": claim_id,
-        "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
-        "customer_name": claim_obj["customer"]["name"],
-        "policy_no": claim_obj["customer"]["policy_no"],
-        "vehicle_reg": claim_obj["vehicle"]["registration_no"],
-        "vehicle_model": claim_obj["vehicle"]["make_model"],
-        "damage_part": part_name,
-        "damage_type": damage_type,
-        "phash": phash_hex,
-        "sha256": report.image_sha256,
-        "verdict": report.verdict,
-        "authenticity_score": round(report.overall_score, 1),
-        "status": "VERIFIED_AUTHENTIC" if report.verdict == "PASSED_AUTHENTIC" else "SURVEYOR_REVIEW",
-        "notes": f"Verified authentic image for {part_name} added to Vehicle Object.",
-    }
-    HASH_REGISTRY.insert(0, reg_entry)
+    if phash_hex and authenticity_percentage >= 65:
+        reg_entry = {
+            "registry_id": f"REG-{len(HASH_REGISTRY) + 1001}",
+            "part_id": part_id,
+            "claim_id": claim_id,
+            "timestamp": _now_ist(),
+            "customer_name": claim_obj["customer"]["name"],
+            "policy_no": claim_obj["customer"]["policy_no"],
+            "vehicle_reg": claim_obj["vehicle"]["registration_no"],
+            "vehicle_model": claim_obj["vehicle"]["make_model"],
+            "damage_part": part_name,
+            "damage_type": damage_type,
+            "phash": phash_hex,
+            "sha256": report.image_sha256,
+            "verdict": report.verdict,
+            "authenticity_score": authenticity_percentage,
+            "status": "VERIFIED_AUTHENTIC" if report.verdict == "PASSED_AUTHENTIC" else "SURVEYOR_REVIEW",
+            "notes": f"Verified image for {part_name} added to Vehicle Object.",
+            "risk_flags": report.risk_flags,
+            "risk_flag_details": risk_flag_details,
+        }
+        HASH_REGISTRY.insert(0, reg_entry)
 
     return {
         "is_valid": True,
         "verdict": report.verdict,
-        "overall_score": round(report.overall_score, 1),
+        "overall_score": authenticity_percentage,
         "part_record": part_record,
         "vehicle_claim": claim_obj,
         "message": f"Photo for '{part_name}' verified authentic ({round(report.overall_score, 1)}%) and added to vehicle object.",
     }
 
 
+def _legacy_cost_breakdown_from_actuarial(estimate: dict, claim_id: str) -> dict:
+    """Project the canonical estimate onto the existing claim API field names."""
+    source_labels = {
+        "LOCAL_OEM_CATALOG": "OEM Spare Parts Catalog",
+        "CACHED_BOODMO_INDEX": "Boodmo Search Index (Cached)",
+        "LIVE_BOODMO_INDEX": "Boodmo Search Index",
+        "SEGMENT_ESTIMATE": "Segment Estimate",
+        "MANUAL_USER_INPUT": "Manual estimate",
+        "NO_REPLACEMENT_PART": "No replacement part required",
+    }
+    items = []
+    sources = []
+    pricing_issues = list(estimate.get("unpriced_replacement_parts") or [])
+    for item in estimate.get("items") or []:
+        source = item.get("price_source")
+        label = source_labels.get(source, "Manual estimate required")
+        if source and source not in sources:
+            sources.append(source)
+        if item.get("pricing_note") and source is None:
+            pricing_issues.append(item["pricing_note"])
+        items.append({
+            "damage_id": item.get("damage_id"),
+            "damage_class": item.get("damage_class"),
+            "confidence": item.get("confidence", 0.0),
+            "surface_area_cm2": item.get("area_cm2") or 0.0,
+            "estimated_depth_cm": item.get("depth_delta_z_cm") or 0.0,
+            "severity": item.get("severity"),
+            "recommended_action": item.get("repair_or_replace_action"),
+            "parts_cost": item.get("part_mrp_inr") or 0.0,
+            "depreciation_cost": item.get("depreciation_deduction_inr") or 0.0,
+            "labor_hours": item.get("labor_hours") or 0.0,
+            "labor_cost": item.get("labor_cost_inr") or 0.0,
+            "gst_amount": item.get("gst_18_inr") or 0.0,
+            "total_cost": item.get("subtotal_inr") or 0.0,
+            "total_with_gst": item.get("total_line_inr") or 0.0,
+            "is_safety_critical": bool(item.get("manual_survey_required")),
+            "is_manual": source == "MANUAL_USER_INPUT",
+            "pricing_source": label,
+            "catalog_url": item.get("boodmo_verify_url") if source not in {
+                None, "NO_REPLACEMENT_PART", "MANUAL_USER_INPUT"
+            } else None,
+            "pricing_note": item.get("pricing_note"),
+            "notes": item.get("notes") or [],
+        })
+
+    if not sources or sources == ["NO_REPLACEMENT_PART"]:
+        provider = "No replacement part required"
+    elif len(sources) == 1:
+        provider = source_labels.get(sources[0], "Manual estimate required")
+    else:
+        provider = "Multiple pricing sources"
+
+    pricing_issues.extend(estimate.get("manual_review_reasons") or [])
+    return {
+        "claim_id": claim_id,
+        "items": items,
+        "total_parts_cost": estimate.get("parts_cost_inr", 0.0),
+        "total_labor_cost": estimate.get("labor_cost_inr", 0.0),
+        "subtotal": estimate.get("subtotal_inr", 0.0),
+        "tax_gst_pct": 18.0,
+        "tax_amount": estimate.get("total_gst_inr", 0.0),
+        "grand_total": estimate.get("gross_total_inr", 0.0),
+        "labor_rate_per_hour": actuarial_cost_engine.labor_rate_per_hour_inr,
+        "requires_manual_surveyor": estimate.get("requires_manual_review", False),
+        "safety_warnings": estimate.get("manual_review_reasons") or [],
+        "pricing_provider": provider,
+        "pricing_complete": estimate.get("pricing_complete", False),
+        "pricing_issues": list(dict.fromkeys(pricing_issues)),
+    }
+
+
 def _recalculate_claim_financials(claim_obj: dict):
-    """Recalculate cumulative claim financials from assessed parts."""
-    total_parts = 0.0
-    total_labor = 0.0
-    total_hours = 0.0
-    tax_pct = 0.0
-    for p in claim_obj.get("verified_parts", []):
-        cb = p.get("cost_breakdown")
-        if cb:
-            total_parts += float(cb.get("total_parts_cost", 0.0))
-            total_labor += float(cb.get("total_labor_cost", 0.0))
-            if "tax_gst_pct" in cb:
-                tax_pct = float(cb.get("tax_gst_pct", 0.0))
-            for item in cb.get("items", []):
-                total_hours += float(item.get("labor_hours", 0.0))
-    subtotal = total_parts + total_labor
-    tax_gst = round(subtotal * (tax_pct / 100.0), 2)
-    grand_total = round(subtotal + tax_gst, 2)
+    """Recalculate claim totals exclusively from the actuarial estimate."""
+    actuarial_estimates = [
+        part["actuarial_estimate"]
+        for part in claim_obj.get("verified_parts", [])
+        if part.get("actuarial_estimate")
+    ]
+    if actuarial_estimates:
+        estimate = actuarial_cost_engine.aggregate(
+            _claim_vehicle_profile(claim_obj),
+            actuarial_estimates,
+            claim_obj["claim_id"],
+        )
+        claim_obj["actuarial_estimate"] = estimate
+    else:
+        estimate = None
+        claim_obj.pop("actuarial_estimate", None)
+
+    tax_pct = 18.0
+    total_parts = float(estimate.get("parts_cost_inr", 0.0)) if estimate else 0.0
+    total_labor = float(estimate.get("labor_cost_inr", 0.0)) if estimate else 0.0
+    total_hours = (
+        sum(float(item.get("labor_hours", 0.0)) for item in estimate.get("items", []))
+        if estimate else 0.0
+    )
+    subtotal = float(estimate.get("subtotal_inr", 0.0)) if estimate else 0.0
+    tax_gst = float(estimate.get("total_gst_inr", 0.0)) if estimate else 0.0
+    grand_total = float(estimate.get("gross_total_inr", 0.0)) if estimate else 0.0
+    pricing_complete = bool(estimate.get("pricing_complete", True)) if estimate else True
+    pricing_issues = []
+    for part in claim_obj.get("verified_parts", []):
+        if part.get("assessed") and not part.get("actuarial_estimate"):
+            breakdown = part.get("cost_breakdown") or {}
+            if breakdown.get("pricing_complete") is False:
+                pricing_complete = False
+                pricing_issues.extend(breakdown.get("pricing_issues") or [])
+    if estimate:
+        pricing_issues.extend(estimate.get("unpriced_replacement_parts") or [])
+        pricing_issues.extend(estimate.get("manual_review_reasons") or [])
 
     claim_obj["total_parts_cost"] = round(total_parts, 2)
     claim_obj["total_labor_cost"] = round(total_labor, 2)
     claim_obj["total_labor_hours"] = round(total_hours, 1)
-    claim_obj["tax_gst_amount"] = tax_gst
-    claim_obj["grand_total"] = grand_total
+    claim_obj["subtotal"] = round(subtotal, 2)
+    claim_obj["tax_gst_pct"] = tax_pct
+    claim_obj["tax_gst_amount"] = round(tax_gst, 2)
+    claim_obj["grand_total"] = round(grand_total, 2)
+    claim_obj["pricing_complete"] = pricing_complete
+    claim_obj["pricing_issues"] = list(dict.fromkeys(pricing_issues))
+    estimate_digests = {}
+    for part in claim_obj.get("verified_parts", []):
+        estimate = part.get("actuarial_estimate")
+        digest = estimate.get("estimate_sha256") if estimate else None
+        if digest:
+            part["actuarial_estimate_sha256"] = digest
+            estimate_digests[part.get("part_id")] = digest
+        else:
+            part.pop("actuarial_estimate_sha256", None)
+    for registry_record in HASH_REGISTRY:
+        if registry_record.get("claim_id") != claim_obj.get("claim_id"):
+            continue
+        digest = estimate_digests.get(registry_record.get("part_id"))
+        if digest:
+            registry_record["actuarial_estimate_sha256"] = digest
+        else:
+            registry_record.pop("actuarial_estimate_sha256", None)
 
 
 def _run_assessment_for_part(part: dict, claim_obj: dict):
@@ -745,35 +866,65 @@ def _run_assessment_for_part(part: dict, claim_obj: dict):
     part["depth_details"] = depth_details
     part["total_detections"] = len(detection_details)
     part["assessed"] = True
+    part.pop("actuarial_estimate", None)
 
-    # ── Actuarial Cost Logic ──
-    # CRITICAL: If model detects damage, calculate cost automatically.
-    # If model fails to detect damage, DO NOT ADD COST!
+    # ── Canonical Actuarial Cost Logic ──
+    # Replacement parts, labour, GST, and claim totals all come from this estimate.
     if detection_details and len(detection_details) > 0:
-        detected_damages = []
-        for idx, det in enumerate(detection_details):
-            d_entry = {
-                "class": det.get("class", part["damage_type"].lower()),
-                "area_cm2": det.get("area_cm2", 150.0),
-                "confidence": det.get("confidence", 0.85),
-                "depth_cm": 0.5,
-            }
-            if idx < len(depth_details) and depth_details[idx].get("delta_z_cm", 0) > 0:
-                d_entry["depth_cm"] = depth_details[idx]["delta_z_cm"]
-            detected_damages.append(d_entry)
-
-        cost_report = cost_estimator.estimate(
-            claim_id=claim_obj["claim_id"],
-            detected_damages=detected_damages,
-            image_name=part["filename"],
-            part_name=part.get("part_name", ""),
-            vehicle_model=claim_obj.get("vehicle", {}).get("make_model", ""),
-        )
-        cost_dict = cost_report.to_dict()
-        part["cost_breakdown"] = cost_dict
-        part["estimated_cost"] = cost_report.grand_total
-        part["needs_manual_cost"] = False
-        part["is_manual_cost"] = False
+        supported_damage_classes = {
+            "dent", "scratch", "crack", "glass_shatter", "lamp_broken", "tire_flat"
+        }
+        actuarial_damages = []
+        for idx, detection in enumerate(detection_details):
+            damage_class = str(detection.get("class") or "").strip().lower()
+            if damage_class not in supported_damage_classes:
+                logger.warning(
+                    "Skipping actuarial line for unsupported damage class %r.",
+                    damage_class,
+                )
+                continue
+            depth = 0.0
+            if idx < len(depth_details):
+                depth = max(0.0, float(depth_details[idx].get("delta_z_cm") or 0.0))
+            raw_severity = str(detection.get("severity") or "").strip().lower()
+            if raw_severity not in {"minor", "moderate", "severe"}:
+                raw_severity = (
+                    "severe" if depth >= 3.5
+                    else "moderate" if float(detection.get("area_cm2") or 0.0) >= 50
+                    else "minor"
+                )
+            try:
+                actuarial_damages.append(
+                    DamageItemInput(
+                        part_category=part.get("part_name", ""),
+                        part_id=part.get("part_id"),
+                        damage_class=damage_class,
+                        area_cm2=detection.get("area_cm2"),
+                        depth_delta_z_cm=depth,
+                        severity=raw_severity,
+                    )
+                )
+            except ValidationError as validation_error:
+                logger.warning(
+                    "Skipping invalid actuarial damage result: %s",
+                    validation_error,
+                )
+        if actuarial_damages:
+            estimate = actuarial_cost_engine.estimate(
+                vehicle=_claim_vehicle_profile(claim_obj),
+                damages=actuarial_damages,
+                claim_id=claim_obj["claim_id"],
+            )
+            part["actuarial_estimate"] = estimate
+            part["cost_breakdown"] = _legacy_cost_breakdown_from_actuarial(
+                estimate, claim_obj["claim_id"]
+            )
+            part["estimated_cost"] = estimate["gross_total_inr"]
+            part["needs_manual_cost"] = (
+                not estimate.get("pricing_complete", True)
+                or estimate.get("requires_manual_review", False)
+            )
+            part["is_manual_cost"] = False
     else:
         # ZERO DETECTIONS: No cost added. Prompt surveyor to review photo and input cost manually!
         part["cost_breakdown"] = {
@@ -787,6 +938,10 @@ def _run_assessment_for_part(part: dict, claim_obj: dict):
             "grand_total": 0.0,
             "requires_manual_surveyor": True,
             "safety_warnings": ["No visual damage detected by model. Cost was NOT added. Please review photo and enter manual cost if repair is needed."],
+            "pricing_complete": False,
+            "pricing_issues": [
+                f"No damage assessment was produced for {part.get('part_name', 'the selected component')}."
+            ],
         }
         part["estimated_cost"] = 0.0
         part["needs_manual_cost"] = True
@@ -806,7 +961,7 @@ async def assess_single_part(
     if not part:
         raise HTTPException(status_code=404, detail="Part not found in vehicle claim")
 
-    _run_assessment_for_part(part, claim_obj)
+    await run_in_threadpool(_run_assessment_for_part, part, claim_obj)
     _recalculate_claim_financials(claim_obj)
 
     return {
@@ -826,7 +981,7 @@ async def assess_all_parts(
     claim_obj = VEHICLE_CLAIMS[claim_id]
 
     for part in claim_obj.get("verified_parts", []):
-        _run_assessment_for_part(part, claim_obj)
+        await run_in_threadpool(_run_assessment_for_part, part, claim_obj)
 
     _recalculate_claim_financials(claim_obj)
 
@@ -842,10 +997,10 @@ async def set_manual_part_cost(
     claim_id: str = Form(...),
     part_id: str = Form(...),
     damage_type: str = Form("custom_repair"),
-    recommended_action: str = Form("Surveyor manual repair authorization"),
+    recommended_action: str = Form(""),
     parts_cost: float = Form(0.0),
-    labor_hours: float = Form(1.0),
-    labor_cost: float = Form(0.0),
+    labor_hours: float = Form(0.0),
+    labor_cost: Optional[float] = Form(None),
     notes: Optional[str] = Form(""),
 ):
     """
@@ -859,43 +1014,76 @@ async def set_manual_part_cost(
     part = next((p for p in claim_obj["verified_parts"] if p["part_id"] == part_id), None)
     if not part:
         raise HTTPException(status_code=404, detail="Part not found in vehicle claim")
+    if parts_cost < 0 or labor_hours < 0 or labor_hours > 500:
+        raise HTTPException(
+            status_code=422,
+            detail="Parts cost and labour hours must be non-negative; labour hours cannot exceed 500.",
+        )
+    if labor_cost is not None and labor_cost < 0:
+        raise HTTPException(status_code=422, detail="Labour cost cannot be negative.")
 
-    subtotal = float(parts_cost) + float(labor_cost)
-    tax_amount = round(subtotal * 0.18, 2)
-    grand_total = round(subtotal + tax_amount, 2)
-
-    manual_item = {
-        "damage_id": 1,
-        "damage_class": damage_type.lower(),
-        "confidence": 1.0,
-        "surface_area_cm2": 0.0,
-        "estimated_depth_cm": 0.0,
-        "severity": "SURVEYOR_MANUAL",
-        "recommended_action": recommended_action or "Manual surveyor repair authorization",
-        "parts_cost": round(parts_cost, 2),
-        "labor_hours": round(labor_hours, 1),
-        "labor_cost": round(labor_cost, 2),
-        "total_cost": round(subtotal, 2),
-        "is_safety_critical": False,
-        "is_manual": True,
-        "notes": notes,
+    supported_damage_classes = {
+        "dent", "scratch", "crack", "glass_shatter", "lamp_broken", "tire_flat"
     }
-
-    part["cost_breakdown"] = {
-        "claim_id": claim_id,
-        "items": [manual_item],
-        "total_parts_cost": round(parts_cost, 2),
-        "total_labor_cost": round(labor_cost, 2),
-        "subtotal": round(subtotal, 2),
-        "tax_gst_pct": 18.0,
-        "tax_amount": tax_amount,
-        "grand_total": grand_total,
-        "requires_manual_surveyor": False,
-        "safety_warnings": [],
-        "is_manual_entry": True,
-    }
-    part["estimated_cost"] = grand_total
-    part["needs_manual_cost"] = False
+    actuarial_damage_class = (
+        damage_type.lower()
+        if damage_type.lower() in supported_damage_classes
+        else "dent"
+    )
+    action_override = (
+        "REPLACE"
+        if "replace" in (recommended_action or "").lower()
+        else "REPAIR"
+        if "repair" in (recommended_action or "").lower()
+        else None
+    )
+    manual_part_price = float(parts_cost) if float(parts_cost) > 0 else None
+    if manual_part_price is not None:
+        catalog_sources = {
+            "LOCAL_OEM_CATALOG",
+            "CACHED_BOODMO_INDEX",
+            "LIVE_BOODMO_INDEX",
+            "SEGMENT_ESTIMATE",
+        }
+        for existing_item in (part.get("actuarial_estimate") or {}).get("items", []):
+            existing_price = existing_item.get("part_mrp_inr")
+            if (
+                existing_item.get("repair_or_replace_action") == "REPLACE"
+                and existing_item.get("price_source") in catalog_sources
+                and existing_price is not None
+                and abs(float(existing_price) - manual_part_price) < 0.01
+            ):
+                manual_part_price = None
+                break
+    estimate = actuarial_cost_engine.estimate(
+        vehicle=_claim_vehicle_profile(claim_obj),
+        damages=[
+            DamageItemInput(
+                part_category=part.get("part_name", ""),
+                part_id=part.get("part_id"),
+                damage_class=actuarial_damage_class,
+                severity="moderate",
+                labor_hours=float(labor_hours),
+                manual_labor_cost_inr=(
+                    float(labor_cost) if labor_cost is not None else None
+                ),
+                manual_part_price_inr=manual_part_price,
+                action_override=action_override,
+                surveyor_notes=notes,
+            )
+        ],
+        claim_id=claim_id,
+    )
+    part["actuarial_estimate"] = estimate
+    part["cost_breakdown"] = _legacy_cost_breakdown_from_actuarial(
+        estimate, claim_id
+    )
+    part["cost_breakdown"]["is_manual_entry"] = True
+    part["estimated_cost"] = estimate["gross_total_inr"]
+    part["needs_manual_cost"] = (
+        not estimate.get("pricing_complete", True)
+        or estimate.get("requires_manual_review", False)
+    )
     part["is_manual_cost"] = True
 
     _recalculate_claim_financials(claim_obj)
@@ -904,7 +1092,10 @@ async def set_manual_part_cost(
         "success": True,
         "part_record": part,
         "vehicle_claim": claim_obj,
-        "message": f"Manual repair cost of ₹{grand_total:,.2f} successfully applied to {part['part_name']}.",
+        "message": (
+            f"Manual repair estimate of ₹{estimate['gross_total_inr']:,.2f} "
+            f"successfully applied to {part['part_name']}."
+        ),
     }
 
 
@@ -942,6 +1133,10 @@ async def delete_vehicle_part(
     part_name = removed_part.get("part_name", "Part")
     target_phash = removed_part.get("phash", "")
     target_sha256 = removed_part.get("sha256", "")
+    hash_registered = removed_part.get(
+        "hash_registered",
+        float(removed_part.get("authenticity_percentage", 0) or 0) >= 65,
+    )
 
     # 1. Purge from HASH_REGISTRY
     purged_registry_count = 0
@@ -949,10 +1144,14 @@ async def delete_vehicle_part(
     new_registry = []
     for reg in HASH_REGISTRY:
         is_match = (
-            reg.get("claim_id") == claim_id and (
-                (target_phash and reg.get("phash") == target_phash) or
-                (target_sha256 and reg.get("sha256") == target_sha256) or
-                (reg.get("damage_part") == part_name)
+            reg.get("part_id") == part_id
+            or (
+                not reg.get("part_id")
+                and reg.get("claim_id") == claim_id
+                and (
+                    (target_phash and reg.get("phash") == target_phash)
+                    or (target_sha256 and reg.get("sha256") == target_sha256)
+                )
             )
         )
         if is_match:
@@ -963,8 +1162,18 @@ async def delete_vehicle_part(
     HASH_REGISTRY.extend(new_registry)
 
     # 2. Purge from PerceptualHasher in-memory duplicate detector
-    if target_phash and hasattr(pipeline, "phash_hasher"):
+    if hash_registered and target_phash and hasattr(pipeline, "phash_hasher"):
         pipeline.phash_hasher.unregister_hash(target_phash)
+
+    remaining_parts = claim_obj.get("verified_parts", [])
+    claim_obj["authenticity_percentage"] = (
+        round(
+            sum(float(p.get("authenticity_percentage", p.get("authenticity_score", 0)) or 0)
+                for p in remaining_parts) / len(remaining_parts),
+            1,
+        )
+        if remaining_parts else None
+    )
 
     # 3. Recalculate financial totals
     _recalculate_claim_financials(claim_obj)
@@ -1155,34 +1364,168 @@ async def update_policies(new_policies: dict):
 
 @app.get("/api/analytics")
 async def get_fraud_analytics():
-    """Return high-level fraud prevention metrics, layer breakdown, and risk heatmaps."""
-    return {
-        "fraud_vectors": [
-            {"vector": "AI Inpainting / Diffusion", "count": 5, "percentage": 38.5, "severity": "CRITICAL"},
-            {"vector": "Duplicate Claim (pHash Match)", "count": 4, "percentage": 30.8, "severity": "HIGH"},
-            {"vector": "Photoshop / Pixel Splicing", "count": 3, "percentage": 23.1, "severity": "MEDIUM"},
-            {"vector": "Polyglot / Script Payload", "count": 1, "percentage": 7.7, "severity": "HIGH"},
-        ],
-        "layer_performance": [
-            {"layer": "Layer 1: Magic-Byte Sanitization", "flagged": 1, "status": "Active (100% Catch Rate)"},
-            {"layer": "Layer 2: EXIF Hardware Sensor", "flagged": 14, "status": "Active (Triage Enabled)"},
-            {"layer": "Layer 3: Error Level Analysis (ELA)", "flagged": 8, "status": "Active (Recompression Scan)"},
-            {"layer": "Layer 4: 2D-DCT Perceptual Hash", "flagged": 4, "status": "Active (Hamming ≤ 5)"},
-            {"layer": "Layer 5: PRNU Noise Residual & AI", "flagged": 5, "status": "Active (Kurtosis & Spectral)"},
-        ],
-        "component_risk": [
-            {"part": "Front Bumper", "claims": 16, "fraud_count": 4, "risk_level": "HIGH", "est_exposure": "₹1,85,000"},
-            {"part": "Left/Right Doors", "claims": 12, "fraud_count": 3, "risk_level": "HIGH", "est_exposure": "₹1,35,000"},
-            {"part": "Headlamp Cluster", "claims": 7, "fraud_count": 2, "risk_level": "MEDIUM", "est_exposure": "₹65,000"},
-            {"part": "Windshield Glass", "claims": 9, "fraud_count": 1, "risk_level": "LOW", "est_exposure": "₹32,000"},
-            {"part": "Rear Bumper", "claims": 8, "fraud_count": 1, "risk_level": "LOW", "est_exposure": "₹45,000"},
-        ],
-        "loss_prevention_summary": {
-            "total_prevented_inr": "₹4,95,000",
-            "false_positive_rate": "< 0.8%",
-            "avg_latency_ms": 218,
-            "iso_compliance": "ISO/IEC 27037 Certified",
+    """Aggregate fraud analytics from actual audits and current claim records."""
+    records = [
+        {
+            "claim_id": audit.get("claim_id"),
+            "part": audit.get("image_label") or "Uploaded image",
+            "verdict": audit.get("verdict"),
+            "authenticity_score": audit.get("overall_score"),
+            "timestamp": audit.get("timestamp"),
+            "processing_time_ms": audit.get("processing_time_ms"),
+            "risk_flags": audit.get("risk_flags") or [],
+            "risk_flag_details": audit.get("risk_flag_details") or _risk_flag_details(
+                audit.get("risk_flags") or [],
+                audit.get("component_details"),
+            ),
         }
+        for audit in AUDIT_RECORDS.values()
+    ]
+    records.extend(
+        {
+            "claim_id": entry.get("claim_id"),
+            "part": entry.get("damage_part"),
+            "verdict": entry.get("verdict"),
+            "authenticity_score": entry.get("authenticity_score"),
+            "timestamp": entry.get("timestamp"),
+            "risk_flags": entry.get("risk_flags") or [],
+            "risk_flag_details": entry.get("risk_flag_details") or _risk_flag_details(
+                entry.get("risk_flags") or [],
+                {
+                    "duplicate_check": {
+                        "match_source": entry.get("claim_id"),
+                    },
+                },
+            ),
+        }
+        for entry in HASH_REGISTRY
+    )
+    records.extend(
+        {
+            "claim_id": claim.get("claim_id"),
+            "part": attempt.get("part_name"),
+            "verdict": attempt.get("verdict"),
+            "authenticity_score": attempt.get("overall_score"),
+            "timestamp": attempt.get("timestamp"),
+            "risk_flags": attempt.get("risk_flags") or [],
+            "risk_flag_details": attempt.get("risk_flag_details") or _risk_flag_details(
+                attempt.get("risk_flags") or [],
+            ),
+        }
+        for claim in VEHICLE_CLAIMS.values()
+        for attempt in claim.get("rejected_attempts", [])
+    )
+
+    total = len(records)
+    fraudulent = sum(record["verdict"] == "FRAUD_REJECTED" for record in records)
+    fraud_rate = round(fraudulent * 100 / total, 1) if total else 0
+
+    vector_patterns = {
+        "AI Inpainting / Diffusion": ("AI_DETECT",),
+        "Duplicate Claim (pHash Match)": ("DUPLICATE_CLAIM",),
+        "Photoshop / Pixel Splicing": ("ELA:", "EXIF:"),
+        "Polyglot / Script Payload": ("FILE_REJECTED",),
+    }
+    fraud_vectors = []
+    vector_counts = {}
+    for label, patterns in vector_patterns.items():
+        count = sum(
+            any(
+                pattern in flag
+                for pattern in patterns
+                for flag in record["risk_flags"]
+            )
+            for record in records
+        )
+        vector_counts[label] = count
+        if count:
+            fraud_vectors.append({
+                "vector": label,
+                "count": count,
+                "percentage": round(count * 100 / total, 1) if total else 0,
+                "severity": (
+                    "HIGH" if count * 100 / total >= 50
+                    else "MEDIUM" if count else "LOW"
+                ) if total else "LOW",
+            })
+
+    layer_patterns = [
+        ("Layer 1: Magic-Byte Sanitization", ("FILE_REJECTED",)),
+        ("Layer 2: EXIF Hardware Sensor", ("EXIF:",)),
+        ("Layer 3: Error Level Analysis (ELA)", ("ELA:",)),
+        ("Layer 4: 2D-DCT Perceptual Hash", ("DUPLICATE_CLAIM",)),
+        ("Layer 5: PRNU Noise Residual & AI", ("AI_DETECT",)),
+    ]
+    layer_performance = [
+        {
+            "layer": label,
+            "flagged": sum(
+                any(
+                    pattern in flag
+                    for pattern in patterns
+                    for flag in record["risk_flags"]
+                )
+                for record in records
+            ),
+            "status": f"Analyzed {total} submission(s)" if total else "No analysis data available",
+        }
+        for label, patterns in layer_patterns
+    ]
+
+    components = {}
+    for record in records:
+        component = record["part"] or "Unspecified component"
+        component_stats = components.setdefault(
+            component,
+            {"claim_ids": set(), "fraud_claim_ids": set()},
+        )
+        claim_id = record["claim_id"]
+        if claim_id:
+            component_stats["claim_ids"].add(claim_id)
+            if record["verdict"] == "FRAUD_REJECTED":
+                component_stats["fraud_claim_ids"].add(claim_id)
+
+    component_risk = []
+    for component, values in sorted(components.items()):
+        claims = len(values["claim_ids"])
+        fraud_count = len(values["fraud_claim_ids"])
+        rate = fraud_count / claims if claims else 0
+        component_risk.append({
+            "part": component,
+            "claims": claims,
+            "fraud_count": fraud_count,
+            "risk_level": "HIGH" if rate >= 0.5 else "MEDIUM" if rate > 0 else "LOW",
+            "est_exposure": "No data available",
+        })
+
+    processing_times = [
+        float(record["processing_time_ms"])
+        for record in records
+        if record.get("processing_time_ms") is not None
+    ]
+    return {
+        "total_submissions": total,
+        "fraud_count": fraudulent,
+        "fraud_rate_pct": fraud_rate,
+        "ai_inpainting_count": vector_counts["AI Inpainting / Diffusion"],
+        "duplicate_count": vector_counts["Duplicate Claim (pHash Match)"],
+        "fraud_vectors": fraud_vectors,
+        "layer_performance": layer_performance if total else [],
+        "component_risk": component_risk,
+        "fraud_records": sorted(
+            records,
+            key=lambda record: record.get("timestamp") or "",
+            reverse=True,
+        ),
+        "loss_prevention_summary": {
+            "total_prevented_inr": "No data available",
+            "false_positive_rate": "No data available",
+            "avg_latency_ms": (
+                round(sum(processing_times) / len(processing_times), 1)
+                if processing_times else None
+            ),
+            "iso_compliance": "No data available",
+        },
     }
 
 

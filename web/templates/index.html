@@ -73,45 +73,6 @@
                 </div>
             </section>
 
-            <!-- KPI Metrics Ribbon -->
-            <section class="stats-row">
-                <div class="stat-box">
-                    <div class="stat-header">
-                        <span class="stat-title">Claims Analyzed</span>
-                        <span class="stat-icon icon-blue"><i class="fa-solid fa-file-shield"></i></span>
-                    </div>
-                    <div class="stat-number" id="statClaims">42</div>
-                    <div class="stat-foot">Automated forensic triage</div>
-                </div>
-
-                <div class="stat-box">
-                    <div class="stat-header">
-                        <span class="stat-title">Verified Authentic</span>
-                        <span class="stat-icon icon-green"><i class="fa-solid fa-circle-check"></i></span>
-                    </div>
-                    <div class="stat-number" id="statAuthentic">17</div>
-                    <div class="stat-foot">Intact camera sensor PRNU</div>
-                </div>
-
-                <div class="stat-box">
-                    <div class="stat-header">
-                        <span class="stat-title">Manual Review Queued</span>
-                        <span class="stat-icon icon-amber"><i class="fa-solid fa-triangle-exclamation"></i></span>
-                    </div>
-                    <div class="stat-number" id="statReviews">14</div>
-                    <div class="stat-foot">Missing EXIF / Compression</div>
-                </div>
-
-                <div class="stat-box">
-                    <div class="stat-header">
-                        <span class="stat-title">Fraudulent Claims Blocked</span>
-                        <span class="stat-icon icon-red"><i class="fa-solid fa-shield-xmark"></i></span>
-                    </div>
-                    <div class="stat-number text-red" id="statFraud">11</div>
-                    <div class="stat-foot" id="statSavings">₹4,95,000 Payouts Protected</div>
-                </div>
-            </section>
-
             <!-- ════════════════════════════════════════════════════════ -->
             <!-- STEP 1: CUSTOMER REGISTRATION + HISTORY                -->
             <!-- ════════════════════════════════════════════════════════ -->
@@ -131,29 +92,84 @@
                     <div class="intake-form-grid">
                         <div class="form-group">
                             <label for="custName"><i class="fa-regular fa-user"></i> Customer Full Name</label>
-                            <input type="text" id="custName" class="form-control" placeholder="e.g. Rajesh Sharma" required>
+                            <input type="text" id="custName" class="form-control" placeholder="Enter customer full name" required>
                         </div>
                         <div class="form-group">
                             <label for="policyNo"><i class="fa-solid fa-file-contract"></i> Policy Number</label>
-                            <input type="text" id="policyNo" class="form-control" placeholder="e.g. POL-984210" required>
+                            <input type="text" id="policyNo" class="form-control" placeholder="Enter policy number" required>
                         </div>
                         <div class="form-group">
                             <label for="custContact"><i class="fa-solid fa-phone"></i> Contact Phone / Email</label>
-                            <input type="text" id="custContact" class="form-control" placeholder="e.g. +91 98201 54321">
+                            <input type="text" id="custContact" class="form-control" placeholder="Enter contact phone or email">
                         </div>
                         <div class="form-group">
                             <label for="vehReg"><i class="fa-solid fa-hashtag"></i> Vehicle Registration Plate</label>
-                            <input type="text" id="vehReg" class="form-control uppercase" placeholder="e.g. MH 12 AB 9988" required>
+                            <input type="text" id="vehReg" class="form-control uppercase" placeholder="Enter vehicle registration" required>
                         </div>
                         <div class="form-group">
                             <label for="vehModel"><i class="fa-solid fa-car-side"></i> Vehicle Make & Model</label>
-                            <input type="text" id="vehModel" class="form-control" placeholder="e.g. Honda City V Petrol" required>
+                            <input type="text" id="vehModel" class="form-control" placeholder="Enter vehicle make and model" required>
                         </div>
                         <div class="form-group">
                             <label for="vehYear"><i class="fa-regular fa-calendar"></i> Year of Manufacture</label>
-                            <input type="text" id="vehYear" class="form-control" placeholder="e.g. 2023">
+                            <input type="text" id="vehYear" class="form-control" placeholder="Enter model year">
                         </div>
                     </div>
+                    <details style="margin-top: 16px;">
+                        <summary class="text-primary" style="cursor: pointer; font-weight: 600;">
+                            Pricing & policy details (optional)
+                        </summary>
+                        <div class="intake-form-grid" style="margin-top: 14px;">
+                            <div class="form-group">
+                                <label for="vehMake">Vehicle Make</label>
+                                <input type="text" id="vehMake" class="form-control" placeholder="e.g. Honda">
+                            </div>
+                            <div class="form-group">
+                                <label for="vehCatalogModel">Vehicle Model</label>
+                                <input type="text" id="vehCatalogModel" class="form-control" placeholder="e.g. Jazz">
+                            </div>
+                            <div class="form-group">
+                                <label for="vehSegment">Vehicle Segment</label>
+                                <select id="vehSegment" class="form-control">
+                                    <option value="">Select segment</option>
+                                    <option>Hatchback</option>
+                                    <option>Compact Sedan / Sub-4m SUV</option>
+                                    <option>Mid-Size Sedan / SUV</option>
+                                    <option>Premium SUV / MPV</option>
+                                    <option>Luxury</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="vehEngineCC">Engine Capacity (cc)</label>
+                                <input type="number" id="vehEngineCC" class="form-control" min="1" value="1197">
+                            </div>
+                            <div class="form-group">
+                                <label for="vehAgeYears">Vehicle Age (years)</label>
+                                <input type="number" id="vehAgeYears" class="form-control" min="0" step="0.1" placeholder="Derived from model year if blank">
+                            </div>
+                            <div class="form-group">
+                                <label for="vehNCB">Current NCB (%)</label>
+                                <select id="vehNCB" class="form-control">
+                                    <option value="0">0%</option>
+                                    <option value="20">20%</option>
+                                    <option value="25">25%</option>
+                                    <option value="35">35%</option>
+                                    <option value="45">45%</option>
+                                    <option value="50">50%</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="vehAnnualODPremium">Annual Own-Damage Premium (₹)</label>
+                                <input type="number" id="vehAnnualODPremium" class="form-control" min="0" step="0.01" placeholder="Optional; used for NCB comparison">
+                            </div>
+                            <div class="form-group" style="display: flex; align-items: end;">
+                                <label style="display: flex; align-items: center; gap: 8px;">
+                                    <input type="checkbox" id="vehZeroDep">
+                                    Zero-depreciation add-on
+                                </label>
+                            </div>
+                        </div>
+                    </details>
 
                     <div class="intake-action-row">
                         <button type="button" id="btnRegisterClaim" class="btn btn-primary">
@@ -221,16 +237,58 @@
                                 <div class="form-group">
                                     <label for="selDamagePart"><i class="fa-solid fa-car"></i> Select Vehicle Component</label>
                                     <select id="selDamagePart" class="form-control">
-                                        <option value="Front Bumper">Front Bumper</option>
-                                        <option value="Rear Bumper">Rear Bumper</option>
-                                        <option value="Left Front Door / Fender">Left Front Door / Fender</option>
-                                        <option value="Right Quarter Panel / Door">Right Quarter Panel / Door</option>
-                                        <option value="Windshield / Window Glass">Windshield / Window Glass</option>
-                                        <option value="Headlamp / Taillight Assembly">Headlamp / Taillight Assembly</option>
-                                        <option value="Wheel / Rim / Tire">Wheel / Rim / Tire</option>
-                                        <option value="Hood / Bonnet">Hood / Bonnet</option>
-                                        <option value="Trunk / Boot Lid">Trunk / Boot Lid</option>
-                                        <option value="Roof / Structure">Roof / Structure</option>
+                                        <optgroup label="Exterior / Body Panels">
+                                            <option value="Hood / Bonnet">Hood / Bonnet</option>
+                                            <option value="Front Left Fender">Front Left Fender</option>
+                                            <option value="Front Right Fender">Front Right Fender</option>
+                                            <option value="Left Quarter Panel">Left Quarter Panel</option>
+                                            <option value="Right Quarter Panel">Right Quarter Panel</option>
+                                            <option value="Roof Panel">Roof Panel</option>
+                                        </optgroup>
+                                        <optgroup label="Glass & Mirrors">
+                                            <option value="Front Windshield">Front Windshield</option>
+                                            <option value="Rear Windshield">Rear Windshield</option>
+                                            <option value="Side Window Glass">Side Window Glass</option>
+                                            <option value="Side Mirror / ORVM">Side Mirror / ORVM</option>
+                                        </optgroup>
+                                        <optgroup label="Lighting">
+                                            <option value="Headlamp Assembly">Headlamp Assembly</option>
+                                            <option value="Taillight Assembly">Taillight Assembly</option>
+                                            <option value="Fog Lamp">Fog Lamp</option>
+                                        </optgroup>
+                                        <optgroup label="Bumpers & Grilles">
+                                            <option value="Front Bumper">Front Bumper</option>
+                                            <option value="Rear Bumper">Rear Bumper</option>
+                                            <option value="Front Grille">Front Grille</option>
+                                        </optgroup>
+                                        <optgroup label="Doors & Trunk">
+                                            <option value="Left Front Door">Left Front Door</option>
+                                            <option value="Right Front Door">Right Front Door</option>
+                                            <option value="Left Rear Door">Left Rear Door</option>
+                                            <option value="Right Rear Door">Right Rear Door</option>
+                                            <option value="Trunk / Boot Lid">Trunk / Boot Lid</option>
+                                        </optgroup>
+                                        <optgroup label="Wheels & Tires">
+                                            <option value="Alloy Wheel Rim">Alloy Wheel Rim</option>
+                                            <option value="Tire">Tire</option>
+                                        </optgroup>
+                                        <optgroup label="Engine & Mechanical">
+                                            <option value="Engine / Mechanical">Engine / Mechanical</option>
+                                            <option value="Radiator">Radiator</option>
+                                            <option value="Exhaust System">Exhaust System</option>
+                                        </optgroup>
+                                        <optgroup label="Suspension & Steering">
+                                            <option value="Suspension">Suspension</option>
+                                            <option value="Steering">Steering</option>
+                                        </optgroup>
+                                        <optgroup label="Interior">
+                                            <option value="Dashboard / Interior Trim">Dashboard / Interior Trim</option>
+                                            <option value="Seat / Upholstery">Seat / Upholstery</option>
+                                        </optgroup>
+                                        <optgroup label="Electrical / Sensors">
+                                            <option value="Electrical / Sensor">Electrical / Sensor</option>
+                                            <option value="ADAS Sensor">ADAS Sensor</option>
+                                        </optgroup>
                                     </select>
                                 </div>
                                 <div class="form-group">
@@ -367,19 +425,6 @@
                             </div>
                         </div>
 
-                        <!-- Blocked / Fraudulent Submissions Log -->
-                        <div class="card rejected-parts-card" id="rejectedPartsCard" style="display: none;">
-                            <div class="card-head">
-                                <div class="card-head-title">
-                                    <i class="fa-solid fa-shield-xmark text-red"></i>
-                                    <h3 class="text-red">Blocked / Fraudulent Photo Submissions (<span id="rejectedPartsListCount">0</span>)</h3>
-                                </div>
-                                <span class="card-sub-hint">These images failed forensic verification and were strictly excluded from the vehicle object.</span>
-                            </div>
-                            <div class="rejected-parts-list" id="rejectedPartsList">
-                                <!-- Dynamically populated rejection cards -->
-                            </div>
-                        </div>
                     </div>
                 </section>
             </div>
@@ -408,25 +453,25 @@
             <!-- Active Vehicle Claim Banner -->
             <div class="card vehicle-summary-header-card" style="margin-bottom: 24px;">
                 <div class="veh-id-col">
-                    <span class="veh-plate-num" id="assessVehReg">MH 12 AB 9988</span>
-                    <span class="veh-make-model" id="assessVehModel">Sedan (2023)</span>
-                    <span class="veh-claim-id" id="assessClaimId">Claim #CLM-2026-9812</span>
+                    <span class="veh-plate-num" id="assessVehReg">—</span>
+                    <span class="veh-make-model" id="assessVehModel">—</span>
+                    <span class="veh-claim-id" id="assessClaimId">—</span>
                 </div>
                 <div class="veh-metrics-col">
                     <div class="veh-metric-pill">
                         <span class="pill-label">Policyholder</span>
-                        <span class="pill-value" id="assessCustomerName">Policyholder</span>
+                        <span class="pill-value" id="assessCustomerName">—</span>
                     </div>
                     <div class="veh-metric-pill">
                         <span class="pill-label">Verified Images</span>
                         <span class="pill-value" id="assessVerifiedCount">0</span>
                     </div>
                     <div class="veh-metric-pill">
-                        <span class="pill-label">Net Repairs (Parts+Labor)</span>
+                        <span class="pill-label">Subtotal (Parts + Labour)</span>
                         <span class="pill-value font-bold" id="assessNetRepairs">₹0</span>
                     </div>
                     <div class="veh-metric-pill">
-                        <span class="pill-label">Grand Total (incl. GST)</span>
+                        <span class="pill-label" id="assessGrandTotalLabel">Grand Total (incl. GST)</span>
                         <span class="pill-value font-bold text-primary" id="assessGrandTotal">₹0</span>
                     </div>
                 </div>
@@ -465,21 +510,24 @@
                 <div class="card-head flex-between">
                     <div>
                         <h3><i class="fa-solid fa-calculator text-primary"></i> Cumulative Actuarial Repair Estimate</h3>
-                        <span class="compliance-badge"><i class="fa-solid fa-stamp"></i> Motor Underwriting Certified • Actuarially Backed</span>
+                        <span class="compliance-badge"><i class="fa-solid fa-circle-info"></i> Indicative estimate • policy terms and surveyor review required</span>
                     </div>
-                    <span class="text-muted" style="font-size: 12px;">Standard Body Station Rates (₹650/hr labor + 18% GST)</span>
+                    <span class="text-muted" id="vehCostRateLabel" style="font-size: 12px;">Labour rate and GST are included in each estimate.</span>
                 </div>
+                <p id="vehCostNote" class="text-muted" style="font-size: 12px; margin: 0 16px 12px;"></p>
                 <div class="table-responsive">
                     <table class="cost-table">
                         <thead>
                             <tr>
                                 <th>Component & Damage Type</th>
                                 <th>Recommended Action</th>
-                                <th>Source</th>
+                                <th>Price Source</th>
                                 <th>Parts (INR)</th>
+                                <th>Depreciation</th>
                                 <th>Labor Hours</th>
                                 <th>Labor Cost</th>
-                                <th>Subtotal</th>
+                                <th>GST (18%)</th>
+                                <th>Line Total</th>
                                 <th>Actions</th>
                             </tr>
                         </thead>
@@ -487,20 +535,28 @@
                         </tbody>
                         <tfoot>
                             <tr>
-                                <td colspan="5" class="text-right">Total Net Repairs:</td>
-                                <td colspan="3" id="vehCostSubtotal" class="font-bold">₹0</td>
+                                <td colspan="8" class="text-right">Subtotal (Parts + Labour, pre-GST):</td>
+                                <td colspan="2" id="vehCostSubtotal" class="font-bold">₹0</td>
                             </tr>
                             <tr>
-                                <td colspan="5" class="text-right">GST (18% Statutory Rate):</td>
-                                <td colspan="3" id="vehCostGST">₹0</td>
+                                <td colspan="8" class="text-right">Depreciation deduction:</td>
+                                <td colspan="2" id="vehCostDepreciation">₹0</td>
+                            </tr>
+                            <tr>
+                                <td colspan="8" class="text-right">GST (18% Statutory Rate):</td>
+                                <td colspan="2" id="vehCostGST">₹0</td>
                             </tr>
                             <tr class="grand-total-row">
-                                <td colspan="5" class="text-right">Grand Total Assessment:</td>
-                                <td colspan="3" id="vehCostGrandTotal" class="font-bold text-primary">₹0</td>
+                                <td colspan="8" id="vehCostGrandTotalLabel" class="text-right">Final Grand Total (incl. GST):</td>
+                                <td colspan="2" id="vehCostGrandTotal" class="font-bold text-primary">₹0</td>
                             </tr>
+                            <tr><td colspan="8" class="text-right">Compulsory deductible:</td><td colspan="2" id="vehCostDeductible">₹0</td></tr>
+                            <tr><td colspan="8" class="text-right">Indicative insurer payable:</td><td colspan="2" id="vehCostInsurerPayable">₹0</td></tr>
+                            <tr><td colspan="8" class="text-right">Indicative policyholder payable:</td><td colspan="2" id="vehCostPolicyholderPayable">₹0</td></tr>
                         </tfoot>
                     </table>
                 </div>
+                <small id="vehCostAuditDigest" class="text-muted" style="display: block; padding: 8px 16px 14px;"></small>
             </div>
         </div>
 
@@ -532,7 +588,7 @@
                         <span class="stat-title">Registered Hashes</span>
                         <span class="stat-icon icon-blue"><i class="fa-solid fa-fingerprint"></i></span>
                     </div>
-                    <div class="stat-number" id="regStatTotal">5</div>
+                    <div class="stat-number" id="regStatTotal">0</div>
                     <div class="stat-foot">Indexed 2D-DCT fingerprints</div>
                 </div>
 
@@ -541,7 +597,7 @@
                         <span class="stat-title">Verified Authentic</span>
                         <span class="stat-icon icon-green"><i class="fa-solid fa-circle-check"></i></span>
                     </div>
-                    <div class="stat-number text-green" id="regStatAuthentic">3</div>
+                    <div class="stat-number text-green" id="regStatAuthentic">0</div>
                     <div class="stat-foot">Hardware provenance certified</div>
                 </div>
 
@@ -550,7 +606,7 @@
                         <span class="stat-title">Duplicate Claims Blocked</span>
                         <span class="stat-icon icon-red"><i class="fa-solid fa-copy"></i></span>
                     </div>
-                    <div class="stat-number text-red" id="regStatDuplicates">1</div>
+                    <div class="stat-number text-red" id="regStatDuplicates">0</div>
                     <div class="stat-foot">Hamming distance ≤ 5 caught</div>
                 </div>
 
@@ -559,7 +615,7 @@
                         <span class="stat-title">Surveyor Review Entries</span>
                         <span class="stat-icon icon-amber"><i class="fa-solid fa-triangle-exclamation"></i></span>
                     </div>
-                    <div class="stat-number text-amber" id="regStatReviews">1</div>
+                    <div class="stat-number text-amber" id="regStatReviews">0</div>
                     <div class="stat-foot">Secondary audit queued</div>
                 </div>
             </section>
@@ -686,8 +742,8 @@
                         <span class="stat-title">Fraud Detection Rate</span>
                         <span class="stat-icon icon-red"><i class="fa-solid fa-shield-xmark"></i></span>
                     </div>
-                    <div class="stat-number text-red" id="analyticsFraudRate">26.2%</div>
-                    <div class="stat-foot">11 of 42 claims flagged</div>
+                    <div class="stat-number text-red" id="analyticsFraudRate">0%</div>
+                    <div class="stat-foot" id="analyticsFraudRateFoot">No analysis data available</div>
                 </div>
 
                 <div class="stat-box">
@@ -695,8 +751,8 @@
                         <span class="stat-title">AI Generative Inpainting</span>
                         <span class="stat-icon icon-purple"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
                     </div>
-                    <div class="stat-number" id="analyticsAiCaught">5</div>
-                    <div class="stat-foot">Neural PRNU kurtosis flags</div>
+                    <div class="stat-number" id="analyticsAiCaught">0</div>
+                    <div class="stat-foot">Detected submissions</div>
                 </div>
 
                 <div class="stat-box">
@@ -704,17 +760,31 @@
                         <span class="stat-title">Duplicate Collisions</span>
                         <span class="stat-icon icon-amber"><i class="fa-solid fa-copy"></i></span>
                     </div>
-                    <div class="stat-number text-amber" id="analyticsDuplicates">4</div>
-                    <div class="stat-foot">Hamming distance &le; 5 matched</div>
+                    <div class="stat-number text-amber" id="analyticsDuplicates">0</div>
+                    <div class="stat-foot">Duplicate submissions detected</div>
                 </div>
+            </section>
 
-                <div class="stat-box">
-                    <div class="stat-header">
-                        <span class="stat-title">Payout Loss Avoidance</span>
-                        <span class="stat-icon icon-green"><i class="fa-solid fa-indian-rupee-sign"></i></span>
-                    </div>
-                    <div class="stat-number text-green" id="analyticsLossAvoided">&#8377;4,95,000</div>
-                    <div class="stat-foot">Fraudulent indemnity protected</div>
+            <section class="card" style="margin-top: 20px; padding: 20px;">
+                <div class="card-head">
+                    <h3><i class="fa-solid fa-file-shield text-primary"></i> Claim Forensic Analysis Records</h3>
+                </div>
+                <div class="table-responsive">
+                    <table class="registry-table">
+                        <thead>
+                            <tr>
+                                <th>Timestamp</th>
+                                <th>Claim ID</th>
+                                <th>Vehicle Component / Image</th>
+                                <th>Verdict</th>
+                                <th>Authenticity Score</th>
+                                <th>Risk Flags</th>
+                            </tr>
+                        </thead>
+                        <tbody id="analyticsRecordsBody">
+                            <tr><td colspan="6" class="text-center text-muted">No analysis data available.</td></tr>
+                        </tbody>
+                    </table>
                 </div>
             </section>
 
@@ -726,7 +796,7 @@
                         <h3><i class="fa-solid fa-pie-chart text-primary"></i> Primary Fraud Vectors Intercepted</h3>
                     </div>
                     <div id="analyticsVectorsContainer" class="vector-bars-wrap" style="display: flex; flex-direction: column; gap: 14px;">
-                        <!-- Populated by JS -->
+                        <p class="text-muted">No analysis data available.</p>
                     </div>
                 </div>
 
@@ -736,14 +806,14 @@
                         <h3><i class="fa-solid fa-layer-group text-primary"></i> Forensic Layer Efficacy Matrix</h3>
                     </div>
                     <div id="analyticsLayerContainer" class="layer-matrix-wrap" style="display: flex; flex-direction: column; gap: 12px;">
-                        <!-- Populated by JS -->
+                        <p class="text-muted">No analysis data available.</p>
                     </div>
                 </div>
 
                 <!-- Card 3: Damage Component Risk Distribution -->
                 <div class="card" style="padding: 20px; grid-column: span 2;">
                     <div class="card-head" style="margin-bottom: 16px;">
-                        <h3><i class="fa-solid fa-car-burst text-primary"></i> Vehicle Component Risk & Fraud Exposure Profile</h3>
+                        <h3><i class="fa-solid fa-car-burst text-primary"></i> Vehicle Component Risk Profile</h3>
                     </div>
                     <div class="table-responsive">
                         <table class="registry-table">
@@ -753,12 +823,10 @@
                                     <th>Total Claims</th>
                                     <th>Fraud Interceptions</th>
                                     <th>Risk Classification</th>
-                                    <th>Estimated Fraud Exposure</th>
-                                    <th>Gatekeeper Protocol</th>
                                 </tr>
                             </thead>
                             <tbody id="analyticsRiskBody">
-                                <!-- Populated by JS -->
+                                <tr><td colspan="4" class="text-center text-muted">No analysis data available.</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -905,7 +973,7 @@
                     <i class="fa-solid fa-microscope text-primary"></i>
                     <div>
                         <h3 id="modalPartTitle">Part Diagnostics</h3>
-                        <span class="modal-sub" id="modalPartMeta">Claim #CLM-XXX • Authenticity Score: 88%</span>
+                        <span class="modal-sub" id="modalPartMeta">Forensic and damage diagnostics</span>
                     </div>
                 </div>
                 <button type="button" class="modal-close" id="btnModalClose">&times;</button>
@@ -1003,20 +1071,22 @@
                     </div>
                     <div class="form-group" style="margin-bottom: 12px;">
                         <label for="manualActionText">Recommended Action / Procedure</label>
-                        <input type="text" id="manualActionText" class="form-control" placeholder="e.g. Mechanical panel replacement, filler shaping & respray">
+                        <input type="text" id="manualActionText" class="form-control" placeholder="Enter recommended repair action">
                     </div>
                     <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 12px;">
                         <div class="form-group">
                             <label for="manualPartsCost">Parts Cost (₹)</label>
                             <input type="number" id="manualPartsCost" class="form-control" min="0" value="0" step="50">
+                            <small class="text-muted">Included only when the recommended action is replacement.</small>
                         </div>
                         <div class="form-group">
-                            <label for="manualLaborHours">Labor Hours</label>
-                            <input type="number" id="manualLaborHours" class="form-control" min="0" value="2.0" step="0.5">
+                            <label for="manualLaborHours">Labour Hours</label>
+                            <input type="number" id="manualLaborHours" class="form-control" min="0" value="0" step="0.1">
                         </div>
                         <div class="form-group">
-                            <label for="manualLaborCost">Labor Cost (₹)</label>
-                            <input type="number" id="manualLaborCost" class="form-control" min="0" value="1300" step="50">
+                            <label for="manualLaborCost">Labour Cost (₹)</label>
+                            <input type="number" id="manualLaborCost" class="form-control" min="0" value="0" step="50">
+                            <small class="text-muted" id="manualLaborRate"></small>
                         </div>
                     </div>
                     <div class="form-group" style="margin-bottom: 16px;">
@@ -1035,6 +1105,6 @@
     </div>
 
     <!-- Scripts -->
-    <script src="/static/js/dashboard.js?v=2.6.0"></script>
+    <script src="/static/js/dashboard.js?v=2.7.0"></script>
 </body>
 </html>

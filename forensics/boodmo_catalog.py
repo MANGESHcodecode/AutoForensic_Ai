@@ -1,26 +1,12 @@
-"""
-AutoForensic AI — Authentic Boodmo Indian OEM Spare Parts Catalog
-==================================================================
-Houses authentic Boodmo (boodmo.com) OEM part numbers, market MRPs (INR),
-catalog URLs, and repair flat-rate labor specifications for popular Indian vehicles.
+"""OEM catalog snapshots for supported vehicles and vehicle components.
 
-Covers major Indian automotive manufacturers:
-  • Honda (Jazz, City, Amaze)
-  • Maruti Suzuki (Swift, Dzire, Baleno, Brezza)
-  • Hyundai (Creta, i20, Venue)
-  • Tata Motors (Nexon, Punch, Altroz)
-  • Mahindra (Thar, Scorpio-N, XUV700)
-  • Kia (Seltos, Sonet)
-  • Toyota (Innova, Glanza)
-  • Calibrated Mass-Market Fallback (Hatchback, Sedan, Compact SUV)
+Unknown models or components deliberately return no catalog item so the
+estimator can request a surveyor-entered price instead of using a fallback.
 """
 
-from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
 import re
-import logging
-
-logger = logging.getLogger("autoforensic.boodmo_catalog")
+from dataclasses import dataclass
+from typing import Dict, Optional
 
 
 @dataclass
@@ -534,136 +520,6 @@ BOODMO_CATALOG: Dict[str, Dict[str, BoodmoPart]] = {
         ),
     },
 
-    # ──────────────────────────────────────────────────────────
-    # 5. CALIBRATED MASS-MARKET INDIAN OEM FALLBACK
-    # ──────────────────────────────────────────────────────────
-    "generic_indian_car": {
-        "bumper_front": BoodmoPart(
-            car_make="OEM Partner",
-            car_model="Standard Indian Passenger Vehicle",
-            part_type="bumper_front",
-            oem_part_name="Front Bumper Assembly OEM Standard",
-            oem_part_number="OEM-BOD-71101",
-            boodmo_mrp_inr=3250.0,
-            boodmo_url="https://boodmo.com/catalog/part-front_bumper/",
-            standard_paint_hours=2.4,
-            standard_rr_hours=1.2,
-        ),
-        "bumper_rear": BoodmoPart(
-            car_make="OEM Partner",
-            car_model="Standard Indian Passenger Vehicle",
-            part_type="bumper_rear",
-            oem_part_name="Rear Bumper Assembly OEM Standard",
-            oem_part_number="OEM-BOD-71501",
-            boodmo_mrp_inr=3100.0,
-            boodmo_url="https://boodmo.com/catalog/part-rear_bumper/",
-            standard_paint_hours=2.4,
-            standard_rr_hours=1.0,
-        ),
-        "headlamp": BoodmoPart(
-            car_make="OEM Partner",
-            car_model="Standard Indian Passenger Vehicle",
-            part_type="headlamp",
-            oem_part_name="Headlamp Unit Cluster OEM Standard",
-            oem_part_number="OEM-BOD-35120",
-            boodmo_mrp_inr=6450.0,
-            boodmo_url="https://boodmo.com/catalog/part-headlight_assembly/",
-            standard_paint_hours=0.0,
-            standard_rr_hours=1.3,
-            is_safety_critical=True,
-        ),
-        "taillamp": BoodmoPart(
-            car_make="OEM Partner",
-            car_model="Standard Indian Passenger Vehicle",
-            part_type="taillamp",
-            oem_part_name="Rear Combination Tail Lamp OEM",
-            oem_part_number="OEM-BOD-35650",
-            boodmo_mrp_inr=2850.0,
-            boodmo_url="https://boodmo.com/catalog/part-taillight_unit/",
-            standard_paint_hours=0.0,
-            standard_rr_hours=0.8,
-            is_safety_critical=True,
-        ),
-        "fender_front": BoodmoPart(
-            car_make="OEM Partner",
-            car_model="Standard Indian Passenger Vehicle",
-            part_type="fender_front",
-            oem_part_name="Front Quarter Fender Panel OEM",
-            oem_part_number="OEM-BOD-57611",
-            boodmo_mrp_inr=2450.0,
-            boodmo_url="https://boodmo.com/catalog/part-front_fender/",
-            standard_paint_hours=2.0,
-            standard_rr_hours=1.1,
-        ),
-        "door_front": BoodmoPart(
-            car_make="OEM Partner",
-            car_model="Standard Indian Passenger Vehicle",
-            part_type="door_front",
-            oem_part_name="Front Door Outer Shell OEM",
-            oem_part_number="OEM-BOD-68001",
-            boodmo_mrp_inr=7850.0,
-            boodmo_url="https://boodmo.com/catalog/part-door_shell/",
-            standard_paint_hours=3.0,
-            standard_rr_hours=2.3,
-        ),
-        "door_rear": BoodmoPart(
-            car_make="OEM Partner",
-            car_model="Standard Indian Passenger Vehicle",
-            part_type="door_rear",
-            oem_part_name="Rear Door Outer Shell OEM",
-            oem_part_number="OEM-BOD-68002",
-            boodmo_mrp_inr=7450.0,
-            boodmo_url="https://boodmo.com/catalog/part-door_shell_rr/",
-            standard_paint_hours=3.0,
-            standard_rr_hours=2.0,
-        ),
-        "quarter_panel": BoodmoPart(
-            car_make="OEM Partner",
-            car_model="Standard Indian Passenger Vehicle",
-            part_type="quarter_panel",
-            oem_part_name="Rear Quarter Panel Body Shell OEM",
-            oem_part_number="OEM-BOD-64111",
-            boodmo_mrp_inr=9600.0,
-            boodmo_url="https://boodmo.com/catalog/part-quarter_panel/",
-            standard_paint_hours=3.4,
-            standard_rr_hours=3.2,
-            is_safety_critical=True,
-        ),
-        "windshield": BoodmoPart(
-            car_make="OEM Partner",
-            car_model="Standard Indian Passenger Vehicle",
-            part_type="windshield",
-            oem_part_name="Laminated Safety Windshield Glass OEM",
-            oem_part_number="OEM-BOD-84511",
-            boodmo_mrp_inr=7400.0,
-            boodmo_url="https://boodmo.com/catalog/part-windshield_glass/",
-            standard_paint_hours=0.0,
-            standard_rr_hours=2.8,
-            is_safety_critical=True,
-        ),
-        "bonnet": BoodmoPart(
-            car_make="OEM Partner",
-            car_model="Standard Indian Passenger Vehicle",
-            part_type="bonnet",
-            oem_part_name="Engine Hood Bonnet Panel OEM",
-            oem_part_number="OEM-BOD-57300",
-            boodmo_mrp_inr=5200.0,
-            boodmo_url="https://boodmo.com/catalog/part-engine_bonnet/",
-            standard_paint_hours=2.6,
-            standard_rr_hours=1.0,
-        ),
-        "wheel_tire": BoodmoPart(
-            car_make="OEM Partner",
-            car_model="Standard Indian Passenger Vehicle",
-            part_type="wheel_tire",
-            oem_part_name="Automotive Wheel Rim / Radial Tire Assembly",
-            oem_part_number="OEM-BOD-43210",
-            boodmo_mrp_inr=5400.0,
-            boodmo_url="https://boodmo.com/catalog/part-wheel_tire/",
-            standard_paint_hours=0.0,
-            standard_rr_hours=0.8,
-        ),
-    },
 }
 
 
@@ -671,7 +527,7 @@ BOODMO_CATALOG: Dict[str, Dict[str, BoodmoPart]] = {
 # COMPONENT RESOLVER: MAPS VISION LABELS TO BOODMO PART TYPES
 # ══════════════════════════════════════════════════════════════
 
-def normalize_vehicle_key(vehicle_name: str) -> str:
+def normalize_vehicle_key(vehicle_name: str) -> Optional[str]:
     """Resolve vehicle model string to catalog key."""
     v_clean = vehicle_name.lower().replace("-", " ")
     if "jazz" in v_clean:
@@ -682,25 +538,24 @@ def normalize_vehicle_key(vehicle_name: str) -> str:
         return "hyundai_creta"
     elif "nexon" in v_clean:
         return "tata_nexon"
-    elif "city" in v_clean:
-        return "honda_jazz"   # Shares Honda parts platform
-    else:
-        return "generic_indian_car"
+    return None
 
 
-def resolve_component_type(part_name: str, damage_class: str = "") -> str:
+def resolve_component_type(part_name: str, damage_class: str = "") -> Optional[str]:
     """
     Map user part label or vision detection to standardized Boodmo part type.
     """
     p = part_name.lower()
     d = damage_class.lower()
 
-    if "glass" in p or "windshield" in p or d == "glass_shatter":
+    if "side window" in p or "mirror" in p or "fog lamp" in p:
+        return None
+    if "windshield" in p or (not p and d == "glass_shatter"):
         return "windshield"
-    if "headlamp" in p or "headlight" in p or "lamp" in p or d == "lamp_broken":
-        return "headlamp"
     if "taillamp" in p or "taillight" in p or "rear lamp" in p:
         return "taillamp"
+    if "headlamp" in p or "headlight" in p:
+        return "headlamp"
     if "rear bumper" in p:
         return "bumper_rear"
     if "bumper" in p:
@@ -709,29 +564,66 @@ def resolve_component_type(part_name: str, damage_class: str = "") -> str:
         return "quarter_panel"
     if "fender" in p:
         return "fender_front"
+    if "rear door" in p:
+        return "door_rear"
     if "door" in p:
         return "door_front"
-    if "wheel" in p or "rim" in p or "tire" in p or d == "tire_flat":
+    if "wheel" in p or "rim" in p or "tire" in p or (not p and d == "tire_flat"):
         return "wheel_tire"
     if "bonnet" in p or "hood" in p:
         return "bonnet"
 
-    # Default fallback to front bumper
-    return "bumper_front"
+    return None
 
 
-def lookup_boodmo_part(vehicle_name: str, part_name: str, damage_class: str = "") -> BoodmoPart:
+def lookup_boodmo_part(
+    vehicle_name: str,
+    part_name: str,
+    damage_class: str = "",
+    vehicle_year: str = "",
+) -> Optional[BoodmoPart]:
     """
-    Query the Boodmo OEM catalog for the specified vehicle and component.
-    Falls back gracefully to standardized generic OEM catalog if vehicle is unlisted.
+    Look up a catalogued vehicle/component pair or return no item.
     """
+    part, _ = resolve_boodmo_part(
+        vehicle_name,
+        part_name,
+        damage_class,
+        vehicle_year,
+    )
+    return part
+
+
+def resolve_boodmo_part(
+    vehicle_name: str,
+    part_name: str,
+    damage_class: str = "",
+    vehicle_year: str = "",
+) -> tuple[Optional[BoodmoPart], Optional[str]]:
+    """Return a catalog match or a specific reason why no match is available."""
     veh_key = normalize_vehicle_key(vehicle_name)
     comp_type = resolve_component_type(part_name, damage_class)
+    if not veh_key:
+        return None, f"No Boodmo catalog is configured for vehicle '{vehicle_name or 'unspecified'}'."
+    if not comp_type:
+        return None, f"No Boodmo part mapping exists for component '{part_name or 'unspecified'}'."
 
-    veh_catalog = BOODMO_CATALOG.get(veh_key, BOODMO_CATALOG["generic_indian_car"])
-    part_entry = veh_catalog.get(comp_type)
+    part = BOODMO_CATALOG.get(veh_key, {}).get(comp_type)
+    if not part:
+        return None, f"No Boodmo listing exists for '{part_name}' on '{vehicle_name}'."
 
-    if not part_entry:
-        part_entry = BOODMO_CATALOG["generic_indian_car"].get(comp_type, BOODMO_CATALOG["generic_indian_car"]["bumper_front"])
+    year_text = str(vehicle_year or "").strip()
+    year_range = re.search(r"\((\d{4})-(\d{4})\)", part.car_model)
+    if year_text:
+        if not re.fullmatch(r"\d{4}", year_text):
+            return None, f"Vehicle year '{year_text}' is invalid; enter a four-digit model year."
+        if year_range:
+            year = int(year_text)
+            first_year, last_year = map(int, year_range.groups())
+            if year < first_year or year > last_year:
+                return None, (
+                    f"The catalog listing covers {first_year}-{last_year}; "
+                    f"the entered vehicle year is {year_text}."
+                )
 
-    return part_entry
+    return part, None

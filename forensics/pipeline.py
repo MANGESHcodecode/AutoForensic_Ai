@@ -32,9 +32,10 @@ import hashlib
 import logging
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
+from zoneinfo import ZoneInfo
 
 import numpy as np
 
@@ -45,6 +46,7 @@ from forensics.phash import PerceptualHasher, PHashResult, DuplicateCheckResult
 from forensics.ai_detector import AIDetector, AIDetectionResult
 
 logger = logging.getLogger("autoforensic.forensics.pipeline")
+IST = ZoneInfo("Asia/Kolkata")
 
 
 # ══════════════════════════════════════════════════════════════
@@ -259,7 +261,7 @@ class ForensicPipeline:
                 duplicate_check=None,
                 risk_flags=all_risk_flags,
                 processing_time_ms=elapsed,
-                timestamp=datetime.now(timezone.utc).isoformat(),
+                timestamp=datetime.now(IST).isoformat(timespec="seconds"),
                 image_sha256=image_sha256,
             )
 
@@ -341,10 +343,6 @@ class ForensicPipeline:
                     component_scores["phash_check"] = 100.0
             else:
                 component_scores["phash_check"] = 100.0
-
-            # Register hash for future comparisons
-            if register_hash:
-                self.phash_hasher.register_hash(phash_result, source=source_label)
 
         except Exception as e:
             logger.error("pHash computation failed: %s", e)
@@ -455,6 +453,9 @@ class ForensicPipeline:
         else:
             verdict = ForensicVerdict.REJECTED
 
+        if register_hash and overall_score >= 65.0 and phash_dict.get("hash_hex"):
+            self.phash_hasher.register_hash(phash_dict["hash_hex"], source=source_label)
+
         elapsed = (time.perf_counter() - start_time) * 1000
 
         logger.info(
@@ -474,7 +475,7 @@ class ForensicPipeline:
             ai_detection=ai_detection_dict,
             risk_flags=all_risk_flags,
             processing_time_ms=elapsed,
-            timestamp=datetime.now(timezone.utc).isoformat(),
+            timestamp=datetime.now(IST).isoformat(timespec="seconds"),
             image_sha256=image_sha256,
             ela_heatmap_path=ela_heatmap_path,
             ela_composite_path=ela_composite_path,
