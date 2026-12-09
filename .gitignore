@@ -38,4 +38,6 @@ forensic_output/
 scratch/
 scratch_dent_test.jpg
 web/static/artifacts/
+web/data/
+*.sqlite3
 tests/test_forensic_output/

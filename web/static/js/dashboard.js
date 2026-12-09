@@ -13,6 +13,34 @@ document.addEventListener("DOMContentLoaded", () => {
     let registryRecordsCache = [];
     let currentModalPart = null;
 
+    function formatIstTimestamp(value) {
+        if (!value) return "—";
+        const timestamp = String(value).trim();
+        if (timestamp.endsWith(" IST")) return timestamp;
+
+        let parseable = timestamp;
+        if (/ UTC$/.test(parseable)) {
+            parseable = `${parseable.slice(0, -4).replace(" ", "T")}Z`;
+        } else if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(parseable)) {
+            parseable = parseable.replace(" ", "T") + "Z";
+        }
+
+        const date = new Date(parseable);
+        if (Number.isNaN(date.getTime())) return timestamp;
+        const parts = new Intl.DateTimeFormat("en-CA", {
+            timeZone: "Asia/Kolkata",
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+            hourCycle: "h23",
+        }).formatToParts(date);
+        const formatted = Object.fromEntries(parts.map(part => [part.type, part.value]));
+        return `${formatted.year}-${formatted.month}-${formatted.day} ${formatted.hour}:${formatted.minute}:${formatted.second} IST`;
+    }
+
     // ══════════════════════════════════════════════════════════════
     // DOM ELEMENTS: NAVIGATION & 4 ENTERPRISE VIEWS
     // ══════════════════════════════════════════════════════════════
@@ -35,11 +63,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const analyticsFraudRate = document.getElementById("analyticsFraudRate");
     const analyticsAiCaught = document.getElementById("analyticsAiCaught");
     const analyticsDuplicates = document.getElementById("analyticsDuplicates");
-    const analyticsLossAvoided = document.getElementById("analyticsLossAvoided");
+    const analyticsFraudRateFoot = document.getElementById("analyticsFraudRateFoot");
     const btnRefreshAnalytics = document.getElementById("btnRefreshAnalytics");
     const analyticsVectorsContainer = document.getElementById("analyticsVectorsContainer");
     const analyticsLayerContainer = document.getElementById("analyticsLayerContainer");
     const analyticsRiskBody = document.getElementById("analyticsRiskBody");
+    const analyticsRecordsBody = document.getElementById("analyticsRecordsBody");
 
     // Policy Elements
     const btnResetPolicies = document.getElementById("btnResetPolicies");
@@ -70,6 +99,14 @@ document.addEventListener("DOMContentLoaded", () => {
     const vehRegInput = document.getElementById("vehReg");
     const vehModelInput = document.getElementById("vehModel");
     const vehYearInput = document.getElementById("vehYear");
+    const vehMakeInput = document.getElementById("vehMake");
+    const vehCatalogModelInput = document.getElementById("vehCatalogModel");
+    const vehSegmentInput = document.getElementById("vehSegment");
+    const vehEngineCCInput = document.getElementById("vehEngineCC");
+    const vehAgeYearsInput = document.getElementById("vehAgeYears");
+    const vehZeroDepInput = document.getElementById("vehZeroDep");
+    const vehNCBInput = document.getElementById("vehNCB");
+    const vehAnnualODPremiumInput = document.getElementById("vehAnnualODPremium");
     const btnRegisterClaim = document.getElementById("btnRegisterClaim");
     const btnBackToRegister = document.getElementById("btnBackToRegister");
     const btnRefreshClaimsHistory = document.getElementById("btnRefreshClaimsHistory");
@@ -111,10 +148,14 @@ document.addEventListener("DOMContentLoaded", () => {
     const vehCostSubtotal = document.getElementById("vehCostSubtotal");
     const vehCostGST = document.getElementById("vehCostGST");
     const vehCostGrandTotal = document.getElementById("vehCostGrandTotal");
-
-    const rejectedPartsCard = document.getElementById("rejectedPartsCard");
-    const rejectedPartsList = document.getElementById("rejectedPartsList");
-    const rejectedPartsListCount = document.getElementById("rejectedPartsListCount");
+    const vehCostDepreciation = document.getElementById("vehCostDepreciation");
+    const vehCostDeductible = document.getElementById("vehCostDeductible");
+    const vehCostInsurerPayable = document.getElementById("vehCostInsurerPayable");
+    const vehCostPolicyholderPayable = document.getElementById("vehCostPolicyholderPayable");
+    const vehCostNote = document.getElementById("vehCostNote");
+    const vehCostAuditDigest = document.getElementById("vehCostAuditDigest");
+    const vehCostRateLabel = document.getElementById("vehCostRateLabel");
+    const vehCostGrandTotalLabel = document.getElementById("vehCostGrandTotalLabel");
 
     // Registry Tab Elements
     const regStatTotal = document.getElementById("regStatTotal");
@@ -191,13 +232,13 @@ document.addEventListener("DOMContentLoaded", () => {
     const manualPartsCost = document.getElementById("manualPartsCost");
     const manualLaborHours = document.getElementById("manualLaborHours");
     const manualLaborCost = document.getElementById("manualLaborCost");
+    const manualLaborRate = document.getElementById("manualLaborRate");
     const manualNotes = document.getElementById("manualNotes");
 
     // ─────────────────────────────────────────────────────────────
     // 1. INITIALIZATION & 5-TAB SWITCHING CONTROLLER
     // ─────────────────────────────────────────────────────────────
 
-    fetchSystemStats();
     loadRegistryRecords();
     loadClaimsHistory();
     loadPolicies();
@@ -317,6 +358,14 @@ document.addEventListener("DOMContentLoaded", () => {
         vehRegInput.value = "";
         vehModelInput.value = "";
         vehYearInput.value = "";
+        vehMakeInput.value = "";
+        vehCatalogModelInput.value = "";
+        vehSegmentInput.value = "";
+        vehEngineCCInput.value = "1197";
+        vehAgeYearsInput.value = "";
+        vehZeroDepInput.checked = false;
+        vehNCBInput.value = "0";
+        vehAnnualODPremiumInput.value = "";
         activeVehicleClaim = null;
         loadClaimsHistory();
     }
@@ -360,10 +409,22 @@ document.addEventListener("DOMContentLoaded", () => {
         const payload = {
             customer_name: name,
             policy_no: policy,
-            contact: custContactInput.value.trim() || "N/A",
+            contact: custContactInput.value.trim(),
             vehicle_reg: vehReg.toUpperCase(),
             vehicle_model: vehModel,
-            model_year: vehYearInput.value.trim() || "2023",
+            model_year: vehYearInput.value.trim(),
+            vehicle_make: vehMakeInput.value.trim(),
+            vehicle_model_name: vehCatalogModelInput.value.trim(),
+            vehicle_segment: vehSegmentInput.value || null,
+            engine_cc: Number(vehEngineCCInput.value) || 1197,
+            vehicle_age_years: vehAgeYearsInput.value === ""
+                ? null
+                : Number(vehAgeYearsInput.value),
+            has_zero_dep: vehZeroDepInput.checked,
+            current_ncb_percent: Number(vehNCBInput.value) || 0,
+            annual_od_premium_inr: vehAnnualODPremiumInput.value === ""
+                ? null
+                : Number(vehAnnualODPremiumInput.value),
         };
 
         try {
@@ -439,7 +500,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     <td><span class="part-card-status-badge ${statusClass}" style="position: static; font-size: 10px;">${c.status}</span></td>
                     <td style="text-align: center;">${c.verified_parts_count}</td>
                     <td>₹${Math.round(c.grand_total).toLocaleString("en-IN")}</td>
-                    <td><small>${c.created_at}</small></td>
+                    <td><small>${formatIstTimestamp(c.created_at)}</small></td>
                     <td>
                         <button type="button" class="btn btn-primary btn-sm btn-resume-claim" data-claim-id="${c.claim_id}" title="Open & Resume Claim">
                             <i class="fa-solid fa-arrow-right"></i>
@@ -651,16 +712,17 @@ document.addEventListener("DOMContentLoaded", () => {
                 renderVerifiedParts();
                 renderVehicleCostTable();
                 updateVehicleHeaderUI();
-                showGatekeeperAlert("success", `<i class="fa-solid fa-circle-check"></i> <strong>Passed Forensic Check (${data.overall_score}% Authentic):</strong> Image for <strong>${partName}</strong> was verified and successfully added to Vehicle Object ${activeVehicleClaim.vehicle.registration_no}.`);
+                showGatekeeperAlert("success", `<i class="fa-solid fa-circle-check"></i> <strong>Forensic check passed:</strong> Image for <strong>${partName}</strong> was verified and successfully added to Vehicle Object ${activeVehicleClaim.vehicle.registration_no}.`);
                 resetFileInput();
                 // Also refresh registry stats
                 loadRegistryRecords();
+                loadAnalytics();
             } else {
                 // FAILURE: Image is fraudulent/tampered -> Block from vehicle object
                 activeVehicleClaim = data.vehicle_claim;
-                renderRejectedParts();
                 updateVehicleHeaderUI();
-                showGatekeeperAlert("danger", `<i class="fa-solid fa-shield-xmark"></i> <strong>BLOCKED BY FORENSIC GATEKEEPER:</strong> Image for <strong>${partName}</strong> failed forensic check (${data.verdict}, Score: ${data.overall_score}%). It was strictly <strong>excluded</strong> from the vehicle object.`);
+                showGatekeeperAlert("danger", `<i class="fa-solid fa-shield-xmark"></i> <strong>Blocked by forensic gatekeeper:</strong> Image for <strong>${partName}</strong> failed forensic check (${data.verdict}) and was excluded from the vehicle object.`);
+                loadAnalytics();
                 resetFileInput();
             }
 
@@ -724,9 +786,6 @@ document.addEventListener("DOMContentLoaded", () => {
             if (typeof loadRegistryRecords === "function") {
                 loadRegistryRecords();
             }
-            if (typeof loadSystemStats === "function") {
-                loadSystemStats();
-            }
             if (typeof loadClaimsHistory === "function") {
                 loadClaimsHistory();
             }
@@ -773,7 +832,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
             const isAuthentic = p.verdict === "PASSED_AUTHENTIC";
             const badgeClass = isAuthentic ? "badge-authentic" : "badge-review";
-            const badgeLabel = isAuthentic ? `Authentic ${p.authenticity_score}%` : `Surveyor Review ${p.authenticity_score}%`;
+            const authenticity = p.authenticity_percentage ?? p.authenticity_score;
+            const badgeLabel = `${isAuthentic ? "Authentic" : "Surveyor Review"}${authenticity == null ? "" : ` • ${authenticity}%`}`;
             const assessedBadge = p.assessed
                 ? `<span class="badge-count" style="font-size: 11px; background: #ecfdf5; color: #065f46;"><i class="fa-solid fa-check-double"></i> Phase 2 Assessed</span>`
                 : `<span class="badge-count" style="font-size: 11px; background: #eff6ff; color: #2563eb;"><i class="fa-solid fa-arrow-right"></i> Ready for Assessment</span>`;
@@ -793,10 +853,6 @@ document.addEventListener("DOMContentLoaded", () => {
                     </div>
                     <div style="margin: 6px 0;">
                         ${assessedBadge}
-                    </div>
-                    <div class="part-hashes">
-                        <span>pHash: <code>${p.phash ? p.phash.substring(0, 16) : 'N/A'}</code></span>
-                        <span>SHA-256: <code>${p.sha256 ? p.sha256.substring(0, 12) + '...' : 'N/A'}</code></span>
                     </div>
                     <div class="part-card-actions" style="margin-top: 10px; display: flex; gap: 8px;">
                         <button type="button" class="btn btn-secondary btn-sm btn-inspect-part" style="flex: 1;" data-idx="${idx}">
@@ -842,13 +898,17 @@ document.addEventListener("DOMContentLoaded", () => {
         if (assessVehReg) assessVehReg.textContent = activeVehicleClaim.vehicle.registration_no || "N/A";
         if (assessVehModel) assessVehModel.textContent = activeVehicleClaim.vehicle.make_model || "Vehicle";
         if (assessClaimId) assessClaimId.textContent = `Claim #${activeVehicleClaim.claim_id}`;
-        if (assessCustomerName) assessCustomerName.textContent = activeVehicleClaim.customer.name || "Policyholder";
+        if (assessCustomerName) assessCustomerName.textContent = activeVehicleClaim.customer.name || "—";
         if (assessVerifiedCount) assessVerifiedCount.textContent = parts.length;
         if (assessPartsCount) assessPartsCount.textContent = parts.length;
 
-        const subtotal = (activeVehicleClaim.total_parts_cost || 0) + (activeVehicleClaim.total_labor_cost || 0);
+        const estimate = activeVehicleClaim.actuarial_estimate || null;
+        const subtotal = estimate ? estimate.subtotal_inr : 0;
         if (assessNetRepairs) assessNetRepairs.textContent = `₹${Math.round(subtotal).toLocaleString("en-IN")}`;
-        if (assessGrandTotal) assessGrandTotal.textContent = `₹${Math.round(activeVehicleClaim.grand_total || 0).toLocaleString("en-IN")}`;
+        if (assessGrandTotal) {
+            const grandTotal = estimate ? estimate.gross_total_inr : 0;
+            assessGrandTotal.textContent = `₹${Math.round(grandTotal).toLocaleString("en-IN")}`;
+        }
 
         if (parts.length === 0) {
             if (emptyAssessmentState) emptyAssessmentState.style.display = "flex";
@@ -1091,80 +1151,143 @@ document.addEventListener("DOMContentLoaded", () => {
 
         vehicleCostCard.style.display = "block";
         vehicleCostTableBody.innerHTML = "";
-
+        const estimate = activeVehicleClaim.actuarial_estimate || null;
+        const partById = new Map(parts.map(part => [part.part_id, part]));
+        const sourceLabels = {
+            LOCAL_OEM_CATALOG: "Local OEM catalog",
+            CACHED_BOODMO_INDEX: "Boodmo index (cached)",
+            LIVE_BOODMO_INDEX: "Boodmo index",
+            SEGMENT_ESTIMATE: "Segment estimate",
+            MANUAL_USER_INPUT: "Manual price",
+            NO_REPLACEMENT_PART: "No part for repair",
+        };
+        const formatMoney = value => `₹${Number(value || 0).toLocaleString("en-IN", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+        })}`;
+        const addCell = (row, value, className) => {
+            const cell = document.createElement("td");
+            cell.textContent = value;
+            if (className) cell.className = className;
+            row.appendChild(cell);
+            return cell;
+        };
+        const addEditButton = (row, partId, label) => {
+            const cell = document.createElement("td");
+            if (partId) {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = `btn ${label === "Set Cost" ? "btn-primary" : "btn-secondary"} btn-sm btn-manual-cost`;
+                button.dataset.partId = partId;
+                button.textContent = label;
+                cell.appendChild(button);
+            } else {
+                cell.textContent = "—";
+            }
+            row.appendChild(cell);
+        };
         let hasAnyItems = false;
 
-        parts.forEach(p => {
-            const cb = p.cost_breakdown || {};
-            const items = cb.items || cb.itemized_damages || [];
-
-            if (items.length > 0) {
+        if (estimate && Array.isArray(estimate.items)) {
+            estimate.items.forEach(item => {
                 hasAnyItems = true;
-                items.forEach(item => {
-                    const actionText = item.recommended_action || item.recommended_repair_action || "Standard OEM repair";
-                    const partsCost = `₹${Math.round(item.parts_cost || 0).toLocaleString("en-IN")}`;
-                    const laborHrs = `${(item.labor_hours || 1.5).toFixed(1)} hrs`;
-                    const laborCost = `₹${Math.round(item.labor_cost || 0).toLocaleString("en-IN")}`;
-                    const totalCost = `₹${Math.round(item.total_cost || 0).toLocaleString("en-IN")}`;
-                    const areaStr = item.surface_area_cm2 ? ` • ${item.surface_area_cm2} cm²` : "";
-                    const depthStr = item.estimated_depth_cm ? ` • Δz ${item.estimated_depth_cm} cm` : "";
+                const part = partById.get(item.part_id);
+                const row = document.createElement("tr");
+                const category = String(item.part_category || (part && part.part_name) || "Vehicle part")
+                    .replace(/_/g, " ")
+                    .replace(/\b\w/g, letter => letter.toUpperCase());
+                const details = [
+                    String(item.damage_class || "").replace(/_/g, " ").toUpperCase(),
+                    item.area_cm2 ? `${item.area_cm2} cm²` : "",
+                    item.depth_delta_z_cm ? `Δz ${item.depth_delta_z_cm} cm` : "",
+                ].filter(Boolean).join(" · ");
 
-                    const sourceBadge = item.is_manual || p.is_manual_cost
-                        ? `<span class="cost-source-badge cost-source-manual"><i class="fa-solid fa-user"></i> Manual</span>`
-                        : `<span class="cost-source-badge cost-source-ai"><i class="fa-solid fa-robot"></i> AI YOLO+MiDaS</span>`;
+                const partCell = addCell(row, "");
+                const partName = document.createElement("strong");
+                partName.textContent = (part && part.part_name) || category;
+                partCell.appendChild(partName);
+                if (details) {
+                    partCell.appendChild(document.createElement("br"));
+                    const detail = document.createElement("small");
+                    detail.className = "text-muted";
+                    detail.textContent = details;
+                    partCell.appendChild(detail);
+                }
+                addCell(
+                    row,
+                    item.manual_survey_required
+                        ? "Manual survey required"
+                        : item.repair_or_replace_action || item.recommended_action || "—",
+                );
+                const sourceCell = document.createElement("td");
+                sourceCell.textContent = sourceLabels[item.price_source] || "Price required";
+                if (item.boodmo_verify_url) {
+                    const link = document.createElement("a");
+                    link.href = item.boodmo_verify_url;
+                    link.target = "_blank";
+                    link.rel = "noopener noreferrer";
+                    link.textContent = "Verify ↗";
+                    link.style.display = "block";
+                    sourceCell.appendChild(link);
+                }
+                row.appendChild(sourceCell);
+                addCell(row, item.part_mrp_inr == null ? "Price required" : formatMoney(item.part_mrp_inr));
+                addCell(
+                    row,
+                    item.depreciation_percent == null
+                        ? "Age required"
+                        : `${Number(item.depreciation_percent)}% · ${formatMoney(item.depreciation_deduction_inr)}`,
+                );
+                addCell(row, `${Number(item.labor_hours || 0).toFixed(1)} hrs`);
+                addCell(row, formatMoney(item.labor_cost_inr));
+                addCell(row, formatMoney(item.gst_18_inr));
+                addCell(row, formatMoney(item.total_line_inr), "font-bold");
+                addEditButton(row, part && part.part_id, "Edit");
+                row.title = item.pricing_note || (item.notes || []).join(" ");
+                vehicleCostTableBody.appendChild(row);
+            });
+        }
 
-                    const tr = document.createElement("tr");
-                    tr.innerHTML = `
-                        <td>
-                            <strong>${p.part_name}</strong><br>
-                            <small class="text-muted">${(item.damage_class || p.damage_type).toUpperCase()}${areaStr}${depthStr}</small>
-                        </td>
-                        <td><small>${actionText}</small></td>
-                        <td>${sourceBadge}</td>
-                        <td>${partsCost}</td>
-                        <td>${laborHrs}</td>
-                        <td>${laborCost}</td>
-                        <td class="font-bold">${totalCost}</td>
-                        <td>
-                            <button type="button" class="btn btn-secondary btn-sm btn-manual-cost" data-part-id="${p.part_id}">
-                                <i class="fa-solid fa-pen"></i> Edit
-                            </button>
-                        </td>
-                    `;
-                    vehicleCostTableBody.appendChild(tr);
-                });
-            } else if (p.assessed && p.total_detections === 0) {
-                // Explicitly show 0 detection row with button to add cost
-                const tr = document.createElement("tr");
-                tr.innerHTML = `
-                    <td>
-                        <strong>${p.part_name}</strong><br>
-                        <small class="text-muted">${p.damage_type.toUpperCase()}</small>
-                    </td>
-                    <td><small class="text-muted">No damage detected by AI model</small></td>
-                    <td><span class="badge-review text-amber">0 Detections</span></td>
-                    <td>₹0</td>
-                    <td>0.0 hrs</td>
-                    <td>₹0</td>
-                    <td class="font-bold text-muted">₹0</td>
-                    <td>
-                        <button type="button" class="btn btn-primary btn-sm btn-manual-cost" data-part-id="${p.part_id}">
-                            <i class="fa-solid fa-plus"></i> Set Cost
-                        </button>
-                    </td>
-                `;
-                vehicleCostTableBody.appendChild(tr);
-            }
+        parts.filter(part => part.assessed && part.total_detections === 0).forEach(part => {
+            const row = document.createElement("tr");
+            const componentCell = addCell(row, "");
+            const partName = document.createElement("strong");
+            partName.textContent = part.part_name;
+            componentCell.appendChild(partName);
+            componentCell.appendChild(document.createElement("br"));
+            const detail = document.createElement("small");
+            detail.className = "text-muted";
+            detail.textContent = String(part.damage_type || "").toUpperCase();
+            componentCell.appendChild(detail);
+            addCell(row, "No damage detected");
+            addCell(row, "—");
+            addCell(row, formatMoney(0));
+            addCell(row, formatMoney(0));
+            addCell(row, "0.0 hrs");
+            addCell(row, formatMoney(0));
+            addCell(row, formatMoney(0));
+            addCell(row, formatMoney(0), "font-bold");
+            addEditButton(row, part.part_id, "Set Cost");
+            vehicleCostTableBody.appendChild(row);
         });
 
-        if (!hasAnyItems && parts.every(p => !p.assessed)) {
-            vehicleCostTableBody.innerHTML = `
-                <tr>
-                    <td colspan="8" class="text-center text-muted" style="padding: 24px;">
-                        Images have not been assessed yet. Click <strong>Run AI Assessment on All Images</strong> above to detect damage, calculate surface area, depth, and compute repair costs.
-                    </td>
-                </tr>
-            `;
+        if (!hasAnyItems && parts.every(part => !part.assessed)) {
+            const row = document.createElement("tr");
+            const cell = document.createElement("td");
+            cell.colSpan = 10;
+            cell.className = "text-center text-muted";
+            cell.style.padding = "24px";
+            cell.textContent = "Images have not been assessed yet. Run AI Assessment on All Images to calculate damage and costs.";
+            row.appendChild(cell);
+            vehicleCostTableBody.appendChild(row);
+        } else if (!hasAnyItems && !parts.some(part => part.assessed && part.total_detections === 0)) {
+            const row = document.createElement("tr");
+            const cell = document.createElement("td");
+            cell.colSpan = 10;
+            cell.className = "text-center text-muted";
+            cell.textContent = "No estimate items available.";
+            row.appendChild(cell);
+            vehicleCostTableBody.appendChild(row);
         }
 
         // Wire edit/add buttons in cost table
@@ -1175,13 +1298,54 @@ document.addEventListener("DOMContentLoaded", () => {
             });
         });
 
-        const subtotalSum = (activeVehicleClaim.total_parts_cost || 0) + (activeVehicleClaim.total_labor_cost || 0);
-        const gstSum = activeVehicleClaim.tax_gst_amount || 0;
-        const grandSum = activeVehicleClaim.grand_total || 0;
+        const subtotalSum = estimate ? estimate.subtotal_inr : 0;
+        const gstSum = estimate ? estimate.total_gst_inr : 0;
+        const grandSum = estimate ? estimate.gross_total_inr : 0;
+        const laborRate = Number(activeVehicleClaim.labor_rate_per_hour || 650);
+        const pricingComplete = activeVehicleClaim.pricing_complete !== false;
 
-        vehCostSubtotal.textContent = `₹${Math.round(subtotalSum).toLocaleString("en-IN")}`;
-        vehCostGST.textContent = `₹${Math.round(gstSum).toLocaleString("en-IN")}`;
-        vehCostGrandTotal.textContent = `₹${Math.round(grandSum).toLocaleString("en-IN")}`;
+        if (vehCostSubtotal) vehCostSubtotal.textContent = formatMoney(subtotalSum);
+        if (vehCostGST) vehCostGST.textContent = formatMoney(gstSum);
+        if (vehCostGrandTotal) vehCostGrandTotal.textContent = formatMoney(grandSum);
+        if (vehCostDepreciation) {
+            vehCostDepreciation.textContent = formatMoney(estimate ? estimate.total_depreciation_inr : 0);
+        }
+        if (vehCostDeductible) {
+            vehCostDeductible.textContent = formatMoney(estimate ? estimate.compulsory_deductible_inr : 0);
+        }
+        if (vehCostInsurerPayable) {
+            vehCostInsurerPayable.textContent = formatMoney(estimate ? estimate.insurer_payable_inr : 0);
+        }
+        if (vehCostPolicyholderPayable) {
+            vehCostPolicyholderPayable.textContent = formatMoney(estimate ? estimate.policyholder_payable_inr : 0);
+        }
+        if (vehCostGrandTotalLabel) {
+            vehCostGrandTotalLabel.textContent = pricingComplete
+                ? "Final Grand Total (incl. GST):"
+                : "Provisional Total (parts pricing pending):";
+        }
+        if (vehCostRateLabel) {
+            const sources = estimate
+                ? [...new Set((estimate.items || []).map(item => sourceLabels[item.price_source]).filter(Boolean))]
+                : [];
+            const pricingStatus = sources.length ? sources.join(" · ") : "No estimate data";
+            vehCostRateLabel.textContent = `Labour rate ₹${laborRate.toLocaleString("en-IN")}/hr · GST 18% · ${pricingStatus}`;
+        }
+        if (vehCostNote) {
+            if (estimate) {
+                const review = estimate.requires_manual_review
+                    ? ` Manual review: ${(estimate.manual_review_reasons || []).join(" ")}`
+                    : "";
+                vehCostNote.textContent = `${estimate.claim_advisory || ""}${review}`;
+            } else {
+                vehCostNote.textContent = "Run a damage assessment to calculate replacement parts, labour, GST, depreciation and indicative payout.";
+            }
+        }
+        if (vehCostAuditDigest) {
+            vehCostAuditDigest.textContent = estimate
+                ? `Estimate SHA-256: ${estimate.estimate_sha256 || "unavailable"} · ${estimate.pricing_timestamp_ist || ""}`
+                : "";
+        }
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -1278,6 +1442,10 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!part) return;
 
         manualPartId.value = partId;
+        const laborRate = Number(activeVehicleClaim.labor_rate_per_hour || 650);
+        if (manualLaborRate) {
+            manualLaborRate.textContent = `Calculated at ₹${laborRate.toLocaleString("en-IN")} per hour`;
+        }
         manualCostPartTitle.textContent = `Manual Cost: ${part.part_name}`;
         manualCostPartMeta.textContent = `Claim #${activeVehicleClaim.claim_id} • Vehicle ${activeVehicleClaim.vehicle.registration_no}`;
         manualCostImgPreview.src = part.image_url;
@@ -1290,15 +1458,15 @@ document.addEventListener("DOMContentLoaded", () => {
             manualDamageType.value = it.damage_class || part.damage_type || "dent";
             manualActionText.value = it.recommended_action || "";
             manualPartsCost.value = it.parts_cost || 0;
-            manualLaborHours.value = it.labor_hours || 2.0;
-            manualLaborCost.value = it.labor_cost || 1300;
+            manualLaborHours.value = it.labor_hours ?? 0;
+            manualLaborCost.value = it.labor_cost ?? 0;
             manualNotes.value = it.notes || "";
         } else {
             manualDamageType.value = part.damage_type || "dent";
-            manualActionText.value = "Panel repair, filler shaping & paint blending";
-            manualPartsCost.value = 1200;
-            manualLaborHours.value = 2.0;
-            manualLaborCost.value = 1300;
+            manualActionText.value = "";
+            manualPartsCost.value = 0;
+            manualLaborHours.value = 0;
+            manualLaborCost.value = 0;
             manualNotes.value = "";
         }
 
@@ -1308,7 +1476,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (manualLaborHours) {
         manualLaborHours.addEventListener("input", () => {
             const hrs = parseFloat(manualLaborHours.value) || 0;
-            manualLaborCost.value = Math.round(hrs * 650);
+            const rate = Number(activeVehicleClaim && activeVehicleClaim.labor_rate_per_hour || 650);
+            manualLaborCost.value = (hrs * rate).toFixed(2);
         });
     }
 
@@ -1366,36 +1535,6 @@ document.addEventListener("DOMContentLoaded", () => {
                 btnSaveManualCost.disabled = false;
                 btnSaveManualCost.innerHTML = `<i class="fa-solid fa-check"></i> Apply Manual Repair Cost`;
             }
-        });
-    }
-
-    function renderRejectedParts() {
-        const rejected = activeVehicleClaim.rejected_attempts || [];
-        if (rejected.length === 0) {
-            rejectedPartsCard.style.display = "none";
-            return;
-        }
-
-        rejectedPartsCard.style.display = "block";
-        rejectedPartsListCount.textContent = rejected.length;
-        rejectedPartsList.innerHTML = "";
-
-        rejected.forEach(r => {
-            const item = document.createElement("div");
-            item.className = "rejected-part-item";
-            const flagsText = (r.risk_flags && r.risk_flags.length > 0)
-                ? r.risk_flags.join("; ")
-                : "Failed multi-layer consistency or duplicate pHash check.";
-
-            item.innerHTML = `
-                <div class="rej-icon"><i class="fa-solid fa-triangle-exclamation"></i></div>
-                <div class="rej-info">
-                    <div class="rej-title">Rejected: ${r.part_name} (${r.damage_type}) — ${r.filename}</div>
-                    <div class="rej-desc">Forensic Risk Flags: <strong>${flagsText}</strong></div>
-                </div>
-                <div class="rej-badge">${r.verdict} (${r.overall_score}%)</div>
-            `;
-            rejectedPartsList.appendChild(item);
         });
     }
 
@@ -1470,7 +1609,7 @@ document.addEventListener("DOMContentLoaded", () => {
             tr.innerHTML = `
                 <td>
                     <strong>${r.claim_id}</strong><br>
-                    <small class="text-muted">${r.timestamp}</small>
+                    <small class="text-muted">${formatIstTimestamp(r.timestamp)}</small>
                 </td>
                 <td>
                     <strong>${r.vehicle_reg}</strong><br>
@@ -1526,7 +1665,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 const id = b.getAttribute("data-id");
                 const found = records.find(x => (x.registry_id === id || x.claim_id === id));
                 if (found) {
-                    alert(`Claim: ${found.claim_id}\nVehicle: ${found.vehicle_reg} (${found.vehicle_model})\nInsured: ${found.customer_name}\npHash: ${found.phash}\nSHA-256: ${found.sha256}\nVerdict: ${found.verdict} (${found.authenticity_score}%)\nNotes: ${found.notes || 'Registered collision ledger record'}`);
+                    alert(`Claim: ${found.claim_id}\nVehicle: ${found.vehicle_reg} (${found.vehicle_model})\nInsured: ${found.customer_name}\npHash: ${found.phash}\nSHA-256: ${found.sha256}\nVerdict: ${found.verdict}\nNotes: ${found.notes || 'Registered collision ledger record'}`);
                 }
             });
         });
@@ -1747,7 +1886,7 @@ document.addEventListener("DOMContentLoaded", () => {
     function openDiagnosticsModal(part) {
         currentModalPart = part;
         modalPartTitle.textContent = `${part.part_name} — Forensic & Damage Diagnostics`;
-        modalPartMeta.textContent = `Vehicle: ${activeVehicleClaim.vehicle.registration_no} • Status: ${part.verdict} (Score: ${part.authenticity_score}%) • Detections: ${part.total_detections || 0}`;
+        modalPartMeta.textContent = `Vehicle: ${activeVehicleClaim.vehicle.registration_no} • Status: ${part.verdict} • Detections: ${part.total_detections || 0}`;
 
         // Original photo
         modalImgOrig.src = part.image_url;
@@ -1861,22 +2000,6 @@ document.addEventListener("DOMContentLoaded", () => {
     // 9. SYSTEM STATS & RESET
     // ─────────────────────────────────────────────────────────────
 
-    async function fetchSystemStats() {
-        try {
-            const res = await fetch("/api/stats");
-            if (res.ok) {
-                const s = await res.json();
-                document.getElementById("statClaims").textContent = s.total_claims_processed;
-                document.getElementById("statAuthentic").textContent = s.authentic_passed;
-                document.getElementById("statReviews").textContent = s.surveyor_reviews_queued;
-                document.getElementById("statFraud").textContent = s.fraud_attempts_blocked;
-                document.getElementById("statSavings").textContent = `${s.estimated_fraud_loss_prevented_inr} Payouts Protected`;
-            }
-        } catch (e) {
-            console.error("Failed to fetch stats:", e);
-        }
-    }
-
     function resetAllIntake() {
         resetFileInput();
         gatekeeperAlert.style.display = "none";
@@ -1893,10 +2016,21 @@ document.addEventListener("DOMContentLoaded", () => {
             if (!res.ok) return;
             const data = await res.json();
 
+            const total = data.total_submissions || 0;
+            if (analyticsFraudRate) analyticsFraudRate.textContent = `${data.fraud_rate_pct || 0}%`;
+            if (analyticsFraudRateFoot) {
+                analyticsFraudRateFoot.textContent = total
+                    ? `${data.fraud_count} of ${total} submissions flagged`
+                    : "No analysis data available";
+            }
+            if (analyticsAiCaught) analyticsAiCaught.textContent = data.ai_inpainting_count || 0;
+            if (analyticsDuplicates) analyticsDuplicates.textContent = data.duplicate_count || 0;
+
             // Populate vector bars
-            if (analyticsVectorsContainer && data.fraud_vectors) {
-                analyticsVectorsContainer.innerHTML = data.fraud_vectors.map(v => {
-                    const color = v.severity === "CRITICAL" ? "var(--danger)" : (v.severity === "HIGH" ? "var(--purple)" : "var(--primary)");
+            if (analyticsVectorsContainer) {
+                analyticsVectorsContainer.innerHTML = data.fraud_vectors && data.fraud_vectors.length
+                    ? data.fraud_vectors.map(v => {
+                    const color = "var(--primary)";
                     return `
                         <div>
                             <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px;">
@@ -1908,12 +2042,14 @@ document.addEventListener("DOMContentLoaded", () => {
                             </div>
                         </div>
                     `;
-                }).join("");
+                }).join("")
+                    : '<p class="text-muted">No analysis data available.</p>';
             }
 
             // Populate layer matrix
-            if (analyticsLayerContainer && data.layer_performance) {
-                analyticsLayerContainer.innerHTML = data.layer_performance.map(lp => `
+            if (analyticsLayerContainer) {
+                analyticsLayerContainer.innerHTML = data.layer_performance && data.layer_performance.length
+                    ? data.layer_performance.map(lp => `
                     <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background: #f8fafc; border: 1px solid var(--border-light); border-radius: var(--radius-sm);">
                         <div>
                             <strong style="color: var(--text-primary); font-size: 13px;">${lp.layer}</strong>
@@ -1923,12 +2059,14 @@ document.addEventListener("DOMContentLoaded", () => {
                             ${lp.flagged} Flagged
                         </span>
                     </div>
-                `).join("");
+                `).join("")
+                    : '<p class="text-muted">No analysis data available.</p>';
             }
 
             // Populate component risk table
-            if (analyticsRiskBody && data.component_risk) {
-                analyticsRiskBody.innerHTML = data.component_risk.map(cr => {
+            if (analyticsRiskBody) {
+                analyticsRiskBody.innerHTML = data.component_risk && data.component_risk.length
+                    ? data.component_risk.map(cr => {
                     const badgeClass = cr.risk_level === "HIGH" ? "badge-review text-red" : (cr.risk_level === "MEDIUM" ? "badge-review" : "badge-authentic");
                     return `
                         <tr>
@@ -1936,17 +2074,38 @@ document.addEventListener("DOMContentLoaded", () => {
                             <td>${cr.claims}</td>
                             <td><strong class="${cr.fraud_count > 2 ? 'text-red' : ''}">${cr.fraud_count}</strong></td>
                             <td><span class="part-card-status-badge ${badgeClass}" style="position: static; font-size: 11px;">${cr.risk_level} RISK</span></td>
-                            <td><strong>${cr.est_exposure}</strong></td>
-                            <td><small style="color: var(--text-muted);">Mandatory 5-Layer Sensor & ELA Gatekeeping</small></td>
                         </tr>
                     `;
-                }).join("");
+                }).join("")
+                    : '<tr><td colspan="4" class="text-center text-muted">No analysis data available.</td></tr>';
             }
 
-            if (analyticsFraudRate) analyticsFraudRate.textContent = "26.2%";
-            if (analyticsAiCaught) analyticsAiCaught.textContent = "5";
-            if (analyticsDuplicates) analyticsDuplicates.textContent = "4";
-            if (analyticsLossAvoided) analyticsLossAvoided.textContent = "₹4,95,000";
+            if (analyticsRecordsBody) {
+                analyticsRecordsBody.replaceChildren();
+                if (!data.fraud_records || data.fraud_records.length === 0) {
+                    const row = analyticsRecordsBody.insertRow();
+                    const cell = row.insertCell();
+                    cell.colSpan = 6;
+                    cell.className = "text-center text-muted";
+                    cell.textContent = "No analysis data available.";
+                } else {
+                    data.fraud_records.forEach(record => {
+                        const row = analyticsRecordsBody.insertRow();
+                        [
+                            formatIstTimestamp(record.timestamp),
+                            record.claim_id || "—",
+                            record.part || "—",
+                            record.verdict || "—",
+                            record.authenticity_score == null ? "—" : `${record.authenticity_score}%`,
+                            (record.risk_flag_details || []).map(
+                                detail => `${detail.flag}: ${detail.reason}`
+                            ).join("; ") || "None",
+                        ].forEach(value => {
+                            row.insertCell().textContent = value;
+                        });
+                    });
+                }
+            }
 
         } catch (e) {
             console.error("Failed to load analytics:", e);
