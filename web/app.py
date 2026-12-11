@@ -41,6 +41,7 @@ from forensics.pricing_schemas import (
     VehicleProfile,
 )
 from forensics.pricing_service import PricingOrchestrator, infer_vehicle_make_model
+from web.auth import agent_auth_lifespan, register_agent_auth
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("autoforensic.web")
@@ -107,6 +108,7 @@ app = FastAPI(
     title="AutoForensic AI Dashboard",
     description="Automated Vehicle Damage Assessment & Digital Media Forensics Engine",
     version="2.0.0",
+    lifespan=agent_auth_lifespan,
 )
 
 # CORS
@@ -127,6 +129,9 @@ async def add_no_cache_headers(request, call_next):
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
     return response
+
+
+register_agent_auth(app)
 
 
 # Initialize Forensic Pipeline & Cost Estimator

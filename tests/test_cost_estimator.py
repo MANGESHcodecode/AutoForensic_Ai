@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from fastapi.testclient import TestClient
+from tests.auth_helpers import authenticated_client
 
 from forensics.cost_estimator import RepairCostEstimator
 from forensics.boodmo_catalog import lookup_boodmo_part
@@ -122,7 +122,7 @@ def test_out_of_range_model_year_does_not_use_catalog_price():
 )
 def test_assessment_api_uses_one_shared_catalog_actuarial_estimate(
     monkeypatch, tmp_path, damage_class, part_name, expected_action,
-    expected_parts, expected_hours,
+    expected_parts, expected_hours, authenticated_client,
 ):
     class DamageDetectorStub:
         def detect(self, **kwargs):
@@ -170,7 +170,7 @@ def test_assessment_api_uses_one_shared_catalog_actuarial_estimate(
     monkeypatch.setattr(web_app, "damage_detector", DamageDetectorStub())
     monkeypatch.setattr(web_app, "depth_estimator", DepthEstimatorStub())
 
-    response = TestClient(web_app.app).post(
+    response = authenticated_client.post(
         "/api/vehicle-claim/assess-part",
         data={"claim_id": claim["claim_id"], "part_id": "part-1"},
     )
@@ -248,7 +248,7 @@ def test_component_resolver_does_not_assign_unrelated_catalog_prices(
 
 @pytest.mark.parametrize("score, registered", [(64.9, False), (65.0, True)])
 def test_vehicle_hash_registry_requires_65_percent_and_records_ist(
-    monkeypatch, tmp_path, score, registered
+    monkeypatch, tmp_path, score, registered, authenticated_client
 ):
     class HashRecorder:
         def __init__(self):
@@ -309,7 +309,7 @@ def test_vehicle_hash_registry_requires_65_percent_and_records_ist(
     monkeypatch.setattr(web_app, "HASH_REGISTRY", [])
     monkeypatch.setattr(web_app, "ARTIFACTS_DIR", tmp_path)
 
-    response = TestClient(web_app.app).post(
+    response = authenticated_client.post(
         "/api/vehicle-claim/verify-part",
         data={"claim_id": claim["claim_id"], "part_name": "Front Bumper", "damage_type": "dent"},
         files={"file": ("bumper.jpg", b"test image", "image/jpeg")},
@@ -336,12 +336,12 @@ def test_pipeline_report_timestamp_has_ist_offset():
     assert report_time.utcoffset() == timedelta(hours=5, minutes=30)
 
 
-def test_analytics_starts_empty_and_preserves_endpoint_shape(monkeypatch):
+def test_analytics_starts_empty_and_preserves_endpoint_shape(monkeypatch, authenticated_client):
     monkeypatch.setattr(web_app, "AUDIT_RECORDS", {})
     monkeypatch.setattr(web_app, "HASH_REGISTRY", [])
     monkeypatch.setattr(web_app, "VEHICLE_CLAIMS", {})
 
-    client = TestClient(web_app.app)
+    client = authenticated_client
     response = client.get("/api/analytics")
 
     assert response.status_code == 200
@@ -387,13 +387,13 @@ def test_analytics_starts_empty_and_preserves_endpoint_shape(monkeypatch):
         assert category in dashboard
 
 
-def test_manual_cost_uses_shared_estimate_and_excludes_parts_for_repair(monkeypatch):
+def test_manual_cost_uses_shared_estimate_and_excludes_parts_for_repair(monkeypatch, authenticated_client):
     claim = {
         "claim_id": "claim-manual",
         "verified_parts": [{"part_id": "part-1", "part_name": "Front Bumper"}],
     }
     monkeypatch.setattr(web_app, "VEHICLE_CLAIMS", {claim["claim_id"]: claim})
-    client = TestClient(web_app.app)
+    client = authenticated_client
 
     response = client.post(
         "/api/vehicle-claim/manual-cost",
@@ -418,13 +418,13 @@ def test_manual_cost_uses_shared_estimate_and_excludes_parts_for_repair(monkeypa
     assert manual_actuarial_item["price_source"] == "NO_REPLACEMENT_PART"
 
 
-def test_manual_replacement_uses_entered_parts_price_in_shared_estimate(monkeypatch):
+def test_manual_replacement_uses_entered_parts_price_in_shared_estimate(monkeypatch, authenticated_client):
     claim = {
         "claim_id": "claim-manual-replacement",
         "verified_parts": [{"part_id": "part-1", "part_name": "Front Bumper"}],
     }
     monkeypatch.setattr(web_app, "VEHICLE_CLAIMS", {claim["claim_id"]: claim})
-    response = TestClient(web_app.app).post(
+    response = authenticated_client.post(
         "/api/vehicle-claim/manual-cost",
         data={
             "claim_id": claim["claim_id"],
@@ -445,7 +445,7 @@ def test_manual_replacement_uses_entered_parts_price_in_shared_estimate(monkeypa
     assert result["grand_total"] == 2124
 
 
-def test_analytics_uses_recorded_claim_verdicts(monkeypatch):
+def test_analytics_uses_recorded_claim_verdicts(monkeypatch, authenticated_client):
     audit = {
         "claim_id": "claim-recorded",
         "image_label": "Front Bumper",
@@ -458,7 +458,7 @@ def test_analytics_uses_recorded_claim_verdicts(monkeypatch):
     monkeypatch.setattr(web_app, "HASH_REGISTRY", [])
     monkeypatch.setattr(web_app, "VEHICLE_CLAIMS", {})
 
-    analytics = TestClient(web_app.app).get("/api/analytics").json()
+    analytics = authenticated_client.get("/api/analytics").json()
 
     assert analytics["total_submissions"] == 1
     assert analytics["fraud_count"] == 1

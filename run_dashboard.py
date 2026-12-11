@@ -8,6 +8,8 @@ Usage:
     python run_dashboard.py
 """
 
+import os
+import secrets
 import sys
 import socket
 import webbrowser
@@ -40,8 +42,14 @@ def open_browser(url, delay=1.5):
         print(f"Could not open browser automatically: {e}")
 
 def main():
+    # Share one local session secret with the Uvicorn reloader and its workers.
+    if not os.environ.get("AUTOFORENSIC_AUTH_SECRET"):
+        os.environ["AUTOFORENSIC_AUTH_SECRET"] = secrets.token_hex(32)
+    os.environ.setdefault("AUTOFORENSIC_AUTH_ALLOW_HTTP", "1")
+
+    host = "127.0.0.1"
     port = find_available_port(8000)
-    url = f"http://localhost:{port}"
+    url = f"http://{host}:{port}"
 
     print("=" * 70)
     print("  AutoForensic — Enterprise Digital Media Forensics & Damage Engine")
@@ -61,7 +69,7 @@ def main():
     import uvicorn
     uvicorn.run(
         "web.app:app",
-        host="0.0.0.0",
+        host=host,
         port=port,
         reload=True,
         log_level="info",

@@ -1,7 +1,7 @@
 import hashlib
 import json
 import pytest
-from fastapi.testclient import TestClient
+from tests.auth_helpers import authenticated_client
 
 from forensics.cost_engine import ActuarialCostEngine, _depreciation_percent
 from forensics.pricing_schemas import DamageItemInput, VehicleProfile
@@ -254,9 +254,9 @@ def test_missing_vehicle_age_does_not_assume_zero_metal_depreciation(tmp_path):
     assert any("Vehicle age is missing" in reason for reason in estimate["manual_review_reasons"])
 
 
-def test_pricing_api_exposes_catalog_and_estimate_digest(monkeypatch):
+def test_pricing_api_exposes_catalog_and_estimate_digest(monkeypatch, authenticated_client):
     monkeypatch.delenv("SERPER_API_KEY", raising=False)
-    client = TestClient(web_app.app)
+    client = authenticated_client
 
     catalog_response = client.get("/api/v1/pricing/catalog/vehicles")
     assert catalog_response.status_code == 200

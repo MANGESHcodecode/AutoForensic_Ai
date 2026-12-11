@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Agent Sign In | AutoForensic AI</title>
+    <link rel="stylesheet" href="/static/css/login.css">
+    <script src="/static/js/login.js" defer></script>
+</head>
+<body class="agent-login">
+    <div class="login-layout">
+        <aside class="brand-panel" aria-label="About AutoForensic AI">
+            <div class="brand-lockup">
+                <span class="brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 2.8 20 6v5.5c0 4.6-3.9 7.8-8 9.7-4.1-1.9-8-5.1-8-9.7V6l8-3.2Z"/>
+                        <path d="m8.5 12 2.3 2.3 4.7-4.7"/>
+                    </svg>
+                </span>
+                <span>AutoForensic <span class="brand-ai">AI</span></span>
+            </div>
+
+            <div class="brand-story">
+                <div class="brand-copy">
+                    <p class="brand-kicker">Insurance Professional Portal</p>
+                    <h2>Smarter Assessments.<br><span>Stronger Decisions.</span></h2>
+                    <p class="brand-description">AI-assisted vehicle damage assessment and digital evidence verification.</p>
+                </div>
+
+                <svg class="vehicle-scan" viewBox="0 0 560 272" role="img" aria-labelledby="scan-title" xmlns="http://www.w3.org/2000/svg">
+                    <title id="scan-title">Side profile of an SUV with a digital inspection box around its rear door</title>
+                    <defs>
+                        <pattern id="scan-grid" width="22" height="22" patternUnits="userSpaceOnUse">
+                            <path d="M22 0H0v22" fill="none" stroke="#5275a5" stroke-opacity=".26"/>
+                        </pattern>
+                        <linearGradient id="scan-body" x2="0" y2="1">
+                            <stop stop-color="#365d8c"/>
+                            <stop offset=".57" stop-color="#213c60"/>
+                            <stop offset="1" stop-color="#12243e"/>
+                        </linearGradient>
+                        <linearGradient id="scan-glass" x2="0" y2="1">
+                            <stop stop-color="#0b192d"/>
+                            <stop offset="1" stop-color="#244b74"/>
+                        </linearGradient>
+                        <linearGradient id="scan-floor">
+                            <stop stop-color="#4a7ab2" stop-opacity="0"/>
+                            <stop offset=".48" stop-color="#6ca7d8" stop-opacity=".6"/>
+                            <stop offset="1" stop-color="#4a7ab2" stop-opacity="0"/>
+                        </linearGradient>
+                        <radialGradient id="scan-glow">
+                            <stop stop-color="#32d7e8" stop-opacity=".3"/>
+                            <stop offset="1" stop-color="#32d7e8" stop-opacity="0"/>
+                        </radialGradient>
+                        <g id="scan-wheel">
+                            <circle r="32" fill="#091323" stroke="#6c89aa" stroke-width="1.6"/>
+                            <circle r="23" fill="#1d3553" stroke="#8caccb" stroke-width="1.3"/>
+                            <path d="M0-20v40m-19-26 38 12M-12 16l24-32m-31 22 38-12m-31-10 24 32" stroke="#7396bb" stroke-width="1.45"/>
+                            <circle r="5.5" fill="#b6d5e9" stroke="#243f5f" stroke-width="2.5"/>
+                        </g>
+                    </defs>
+                    <rect x="1" y="1" width="558" height="270" rx="16" fill="#091529" fill-opacity=".42" stroke="#314e73"/>
+                    <rect x="19" y="19" width="522" height="234" fill="url(#scan-grid)"/>
+                    <path d="M19 36V19h17m488 0h17v17m0 200v17h-17m-488 0H19v-17" fill="none" stroke="#749ccc" stroke-opacity=".75"/>
+                    <path d="M24 196h512M41 210h478m-460 14h442m-415 14h388" stroke="url(#scan-floor)"/>
+                    <path d="M86 238 169 192m-48 46 67-46m-16 46 42-46m-3 46 26-46m8 46 12-46m23 0v46m23-46 12 46m8-46 26 46m-3-46 42 46m-16-46 67 46m-48-46 83 46" fill="none" stroke="#40668e" stroke-opacity=".32"/>
+                    <ellipse cx="281" cy="200" rx="216" ry="10" fill="#070f1d" opacity=".74"/>
+
+                    <path d="M67 178v-18l8-12 6-22c2-5 5-8 13-10l62-10 49-37c9-7 19-10 31-11l119-2c27 0 39 5 53 15l44 39 30 8c8 2 12 7 13 14l5 29v17l-11 8-33 2a40 40 0 0 0-80 0H188a40 40 0 0 0-80 0l-28-3Z" fill="url(#scan-body)" stroke="#89a8cb" stroke-width="1.7" stroke-linejoin="round"/>
+                    <path d="m170 109 45-34c6-5 13-7 24-8l110-2c26 0 39 4 51 13l36 34-116 2Z" fill="url(#scan-glass)" stroke="#7397bf" stroke-width="1.5"/>
+                    <path d="m274 67-9 46m93-48 18 48m-159-37-4 34m222 2 16 3m-188-3-4 18 1 53m116-70 8 18-1 26m-202-43 7 10-1 27" fill="none" stroke="#7093b7" stroke-opacity=".7" stroke-width="1.6"/>
+                    <path d="M83 136c86-8 155-13 232-12l167 5M70 167l41-3m74 4 195 1m77-5 42-3m-308 19 182 1" fill="none" stroke="#789bbc" stroke-opacity=".52"/>
+                    <path d="m80 140 38-5-7 8-36 5Z" fill="#b6e8ff"/>
+                    <path d="m464 128 27 7 3 9-28-6Z" fill="#f58e9c" fill-opacity=".9"/>
+                    <path d="m176 114 12-7 14 3-5 8h-17Zm96 22h16m71 0h16" stroke="#a3c5e1" stroke-width="1.7" stroke-linecap="round" fill="#305678"/>
+                    <use href="#scan-wheel" x="148" y="179"/>
+                    <use href="#scan-wheel" x="416" y="179"/>
+
+                    <ellipse cx="333" cy="151" rx="73" ry="62" fill="url(#scan-glow)"/>
+                    <path d="M290 116h84v62h-84z" fill="#2cdaed" fill-opacity=".09" stroke="#52e3f2" stroke-opacity=".6" stroke-dasharray="3 5"/>
+                    <path d="M290 129v-13h13m58 0h13v13m0 36v13h-13m-58 0h-13v-13m44-31v23m-11-12h22m29-29 30-25h34" fill="none" stroke="#74eaf6" stroke-width="1.5"/>
+                    <path d="m310 151 11-6 12 4 12-6 14 4" stroke="#74eaf6" stroke-opacity=".7" fill="none"/>
+                    <circle cx="438" cy="91" r="3" fill="#74eaf6"/>
+                    <path d="M456 85h60m-60 7h36m-36 7h48" stroke="#71ccde" stroke-opacity=".6"/>
+                    <path d="M35 39h4m5 0h4m5 0h4m-22 6h4m5 0h4m5 0h4m451 184h18m-28 7h28" stroke="#7dc3e0" stroke-opacity=".7"/>
+                </svg>
+            </div>
+        </aside>
+
+        <main class="form-panel">
+            <section class="login-card" aria-labelledby="login-title">
+                <p class="portal-label">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg>
+                    Secure Agent Portal
+                </p>
+                <h1 id="login-title">Welcome Back</h1>
+                <p class="login-intro">Sign in to your insurance agent account</p>
+
+                <form id="agent-sign-in" method="post" action="/login">
+                    <p class="form-error" id="sign-in-error" role="alert" tabindex="-1" $error_hidden>$error</p>
+                    <div class="field">
+                        <label for="identifier">Email address or agent ID</label>
+                        <input id="identifier" name="identifier" type="text" value="$identifier" maxlength="254" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Enter email address or agent ID" required>
+                    </div>
+                    <div class="field">
+                        <label for="password">Password</label>
+                        <div class="password-field">
+                            <input id="password" name="password" type="password" maxlength="1024" autocomplete="current-password" placeholder="Enter your password" required>
+                            <button class="password-toggle" type="button" aria-label="Show password" aria-controls="password" hidden>
+                                <svg class="eye-open" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/></svg>
+                                <svg class="eye-closed" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" hidden><path d="m3 3 18 18M10 5.7c.6-.1 1.3-.2 2-.2 6.5 0 10 6.5 10 6.5a15 15 0 0 1-2.7 3.3M6.6 6.6A16 16 0 0 0 2 12s3.5 6.5 10 6.5a10 10 0 0 0 5.4-1.5"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <button class="sign-in-button" type="submit">
+                        <span class="sign-in-text">Sign in to Dashboard</span>
+                        <svg class="sign-in-arrow" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
+                        <span class="sign-in-spinner" aria-hidden="true" hidden></span>
+                    </button>
+                    <span class="visually-hidden" id="sign-in-status" role="status"></span>
+                </form>
+
+                <p class="access-note">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6v5.5c0 4.4 3.6 7.4 7.5 9.5 3.9-2.1 7.5-5.1 7.5-9.5V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg>
+                    Authorized insurance personnel only
+                </p>
+            </section>
+            <footer class="login-footer">AutoForensic AI</footer>
+        </main>
+    </div>
+</body>
+</html>

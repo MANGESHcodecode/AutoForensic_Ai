@@ -1,11 +1,10 @@
 import io
 from pathlib import Path
-from fastapi.testclient import TestClient
-from web.app import app
+from tests.auth_helpers import authenticated_client, dashboard_test_client
 
-client = TestClient(app)
 
-def test_all():
+def test_all(authenticated_client):
+    client = authenticated_client
     print("Testing GET / ...")
     r = client.get("/")
     assert r.status_code == 200, f"GET / failed: {r.status_code}"
@@ -91,4 +90,5 @@ def test_all():
     print("\nALL BACKEND API ENDPOINTS VERIFIED 100% OPERATIONAL!")
 
 if __name__ == "__main__":
-    test_all()
+    with dashboard_test_client() as client:
+        test_all(client)
